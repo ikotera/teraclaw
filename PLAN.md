@@ -200,6 +200,7 @@ AI エージェントで多数のプロジェクトを同時に進める個人�
 | R-017 | GUI の配置を layout.svg に合わせる（A オーバービュー、B セッション管理、C チャット、D テキストエディタ、E ターミナル、F ファイルツリーと Git、G ステータスバー）。F は複数のフォルダをタブで表示する | 高 | 計画済 | S2（枠・A・B・G）、S3（C）、S4（D・E・F） | §3.1。ターミナルを対象に追加（§4.3）。優先度は AI の推定 |
 | R-018 | 高速・高性能・カスタム可能な音声入力。OS 内蔵の音声認識・オンライン・オフラインの各モデルを選べる。辞書と起動キーを変えられる | 中 | 計画済 | S9 | §9.1 Q15。優先度は AI の推定 |
 | R-019 | 将来 Windows・Linux でも使えるよう、Swift 等を使わずネイティブな Rust で作る | 必須 | 計画済 | S0、全ステップ | §9.1 Q14。SwiftUI を不採用に。チャットでの依頼を転記 |
+| R-041 | file-classifier（Finder 風の Rust アプリ）の、ファイルツリーなど使えそうな部品を流用する | 高 | 計画済 | S4（F・D）、S2（一部） | §8.5。チャットでの依頼を転記。優先度は AI の推定 |
 | R-020 | （Zed の不満点）サブエージェントのタスクが見える | 高 | 計画済 | S2、S3、フォーク側 | gateway がサブエージェントの進み具合を出すかは未確認（§6） |
 | R-021 | （Zed）実行中のタスクの進捗が見える | 高 | 計画済 | S2、S3 | `tool_call`・`tool_result` から組み立てる。流し込みの逐次化はフォーク側（§8.6） |
 | R-022 | （Zed）複数のプロジェクトをまたぐ管理ができる | 必須 | 計画済 | S2 | R-003 と同じ |
@@ -319,6 +320,7 @@ S0 の記録（docs/s0/zeroclaw/notes.md §5）で分かった。フォークの
 | 会話の画面の機能の一覧 | Hermes のデスクトップ版（`apps/desktop`）の機能を棚卸しし、使っているものだけを移す |
 | エディタの部品 | GPUI なら gpui-component（利用者のフォーク `~/Github/gpui-component`）、Tauri なら CodeMirror 6 |
 | 承認・設定の変更の取り消し | file-classifier・personal-assistant の「計画 → プレビュー → 記録 → 実行 → 取り消し」の型 |
+| ファイルツリーとファイル操作（R-041） | file-classifier（`~/Github/file-classifier`、MIT、利用者のリポジトリ）。候補: `fc-app` の `tree.rs`（木の表示）・`sidebar.rs`・`context_menu.rs`・`text_input.rs`（1行入力欄）・`file_ops.rs`・`dialog.rs`、`fc-core` の `exec.rs`・`plan.rs`（計画 → 記録 → 実行 → 取り消し）・`git_sync.rs`・`exclude.rs`、`fc-mac` の `trash.rs`・`drag.rs`・`icons.rs`・`window.rs`。注意: file-classifier は `gpui 0.2`、teraclaw は `gpui-pre 0.3.16`（GPUI Kit）で API が違うため、画面の部品は写して直す。GPUI Kit に同じ部品があるもの（入力欄・メニュー・木）は GPUI Kit を優先し、無い挙動だけを移す。GUI に依存しない `fc-core` の処理はそのまま移しやすい。`fc-mac` は macOS 専用なので `teraclaw-mac` に閉じ込める（R-019）。どれを移すかは S4 の着手時に棚卸しして決める |
 | 2つ目のバックエンド | 優先しなかった方の gateway（Hermes の `gateway_client.py`、または ZeroClaw のフォーク `~/Github/zeroclaw` の REST/WS）。S1 の後、必要になった時点で本格的に作る |
 
 ---
@@ -423,6 +425,7 @@ S0 の記録（docs/s0/zeroclaw/notes.md §5）で分かった。フォークの
 | 日付 | 内容 |
 |---|---|
 | 2026-12-08 | 初版作成 |
+| 2026-12-08 | R-041（file-classifier の部品の流用）を転記し、§8.5 に候補と注意を追加。版は上げない |
 | 2026-12-08 | S1 完了（v0.3.0）。§8.4 に S1 の詳細、Q18（トークンの保管）を追加。§12 の S0 までの気づきを knowledge-base へ distill |
 | 2026-12-08 | S0 完了（v0.2.0）。§8.4 に S0 の詳細、§8.6 にフォーク側に追加が要るもの、§11.2 に計測値。WISHLIST.md に利用者が足した不満点・補足を R-020〜R-040、Q3・Q15・Q16 の決定として転記 |
 | 2026-12-08 | 要望 R-017（layout.svg の配置）・R-018（音声入力）・R-019（Swift を使わずネイティブな Rust、Windows・Linux）を転記。SwiftUI を不採用、GPUI を第一候補に（Q14）。§3.1 を追加、S0 を ZeroClaw と GPUI に絞り、S2〜S4 に配置を割り当て、S9（音声入力）を追加。S0 に着手。版は上げない |
