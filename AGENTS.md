@@ -22,11 +22,18 @@ AI エージェント（Claude Code・Codex・Gemini）向けの入口。詳細�
 ## コマンド
 
 ```bash
-cargo test                      # コア・CLI の単体テスト（GUI を含まない既定のビルド対象）
+cargo test                                  # コア・CLI の単体テスト（GUI を含まない既定のビルド対象）
+cargo test -p teraclaw-app                  # GUI のクレートの単体テスト（GUI をビルドする）
 cargo clippy --all-targets
-cargo build -p teraclaw-app      # GUI のビルド
-scripts/bump_version.sh minor   # 版を上げて commit・タグ
-scripts/bundle.sh --install     # .app を作って /Applications に入れる（macOS アプリの場合）
+cargo clippy -p teraclaw-app --all-targets
+cargo build -p teraclaw-app --release -j 4  # GUI のリリースビルド（メモリ 8 GB のため並列は 4。ビルドを並行させない）
+TERACLAW_DEMO=1 target/release/teraclaw     # デモのデータ（3 プロジェクト×1,000 件）で開く。gateway に繋がない
+target/release/teraclaw measure list        # S0 の計測用の画面（empty / list / stream / editor）
+python3 scripts/s2_measure.py bg            # S2 の計測（デモ。窓は前面に出さない。fg は前面に出す）
+python3 scripts/s2_screenshot.py 出力.png TERACLAW_UI_SORT=project  # 初期状態を指定して窓だけを撮る
+scripts/bump_version.sh minor               # 版を上げて commit・タグ
+scripts/bundle.sh                           # dist/teraclaw.app を作る
+scripts/bundle.sh --install                 # .app を作って /Applications に入れる
 ```
 
 ## 引き継ぎ
