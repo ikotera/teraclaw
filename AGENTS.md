@@ -28,3 +28,7 @@ cargo build -p teraclaw-app      # GUI のビルド
 scripts/bump_version.sh minor   # 版を上げて commit・タグ
 scripts/bundle.sh --install     # .app を作って /Applications に入れる（macOS アプリの場合）
 ```
+
+## 引き継ぎ
+
+新しいセッションでは、着手前に HANDOFF.md（経緯・決定・現状・注意点）を読み、続けて PLAN.md・WISHLIST.md を読む。

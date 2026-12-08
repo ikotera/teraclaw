@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 841.89 595.276">
+  <defs>
+    <style>
+      .cls-1{fill:#ffffff;stroke:#000000;stroke-width:2;stroke-miterlimit:10}
+      .cls-2{fill:#f23b36;stroke:#000000;stroke-width:2;stroke-miterlimit:10}
+      .cls-3{fill:#ffba00;stroke:#000000;stroke-width:2;stroke-miterlimit:10}
+      .cls-4{fill:#6abf47;stroke:#000000;stroke-width:2;stroke-miterlimit:10}
+      .cls-5{font-family:&apos;Source Sans 3&apos;, sans-serif;font-size:12px;fill:#000000}
+    </style>
+  </defs>
+  <title>layout</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path d="M96.117 45.871 L733.746 45.871 C735.403 45.871 736.746 47.214 736.746 48.871 L736.746 507.132 C736.746 508.789 735.403 510.132 733.746 510.132 L96.117 510.132 C94.461 510.132 93.117 508.789 93.117 507.132 L93.117 48.871 C93.117 47.214 94.461 45.871 96.117 45.871 Z" class="cls-1"/>
+    <rect x="98.48" y="169.482" width="133.28" height="322.11" class="cls-1"/>
+    <rect x="98.48" y="495.378" width="633.083" height="10.83" class="cls-1"/>
+    <rect x="431.514" y="368.798" width="197.867" height="122.794" class="cls-1"/>
+    <polygon points="242.749,71.982 242.749,52.535 295.661,52.535 295.661,71.982 427.281,71.982 427.281,491.592 235.473,491.592 235.473,71.982" class="cls-1"/>
+    <rect x="298.988" y="52.535" width="60.717" height="19.252" class="cls-1"/>
+    <rect x="363.258" y="52.535" width="60.717" height="19.252" class="cls-1"/>
+    <polygon points="439.652,72.351 439.652,52.535 509.89,52.535 509.89,72.351 629.381,72.351 629.381,365.012 431.514,365.012 431.514,72.351" class="cls-1"/>
+    <rect x="513.012" y="52.535" width="60.717" height="19.252" class="cls-1"/>
+    <circle cx="101.006" cy="56.822" r="3.084" class="cls-2"/>
+    <circle cx="110.652" cy="56.822" r="3.084" class="cls-3"/>
+    <circle cx="120.298" cy="56.822" r="3.084" class="cls-4"/>
+    <rect x="98.48" y="71.787" width="133.28" height="93.909" class="cls-1"/>
+    <rect x="666.243" y="53.535" width="24.025" height="19.252" class="cls-1"/>
+    <rect x="693.97" y="53.73" width="24.025" height="19.252" class="cls-1"/>
+    <polygon points="638.516,71.982 638.516,53.535 662.541,53.535 662.541,71.982 731.563,71.982 731.563,491.592 633.083,491.592 633.083,71.982" class="cls-1"/>
+    <text transform="matrix(1 0 0 1 153.487 122.785)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">A</tspan></text>
+    <text transform="matrix(1 0 0 1 153.487 329.35)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">B</tspan></text>
+    <text transform="matrix(1 0 0 1 324.525 282.045)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">C</tspan></text>
+    <text transform="matrix(1 0 0 1 530.448 220.773)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">D</tspan></text>
+    <text transform="matrix(1 0 0 1 530.448 450.134)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">E</tspan></text>
+    <text transform="matrix(1 0 0 1 682.323 290.001)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">F</tspan></text>
+    <text transform="matrix(1 0 0 1 415.021 505.22)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">G</tspan></text>
+  </g>
+</svg>

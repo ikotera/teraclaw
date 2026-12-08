@@ -7,7 +7,7 @@
 - 参照アプリ: 管理画面は Mail（macOS 27）の3列の構成、エディタは Zed の操作感（§3）
 - 参考実装: Hermes Agent（NousResearch/hermes-agent、MIT。gateway の API とデスクトップ版の画面）、ZeroClaw の ikotera フォーク（`~/Github/zeroclaw`、`claude_cli` 提供元）、gpui-component（`~/Github/gpui-component`）、personal-assistant（Tauri＋Svelte と Hermes ACP の連携の実績）
 
-本書は、teraclaw の目的・仕様・要望・実装ステップをまとめた唯一の正本である。要望の原文は [WISHLIST.md](WISHLIST.md)。進め方は dotfiles の `shared-references/dev/workflow.md` に従う。背景の議論（2026-12-03〜12-08 の Hermes とのセッション）の要点は §1.4 と §4 に書いた。
+経緯と現状の要約は [HANDOFF.md](HANDOFF.md)。本書は、teraclaw の目的・仕様・要望・実装ステップをまとめた唯一の正本である。要望の原文は [WISHLIST.md](WISHLIST.md)。進め方は dotfiles の `shared-references/dev/workflow.md` に従う。背景の議論（2026-12-03〜12-08 の Hermes とのセッション）の要点は §1.4 と §4 に書いた。
 
 ---
 
@@ -321,5 +321,6 @@ teraclaw/                     Cargo ワークスペース
 | 日付 | 内容 |
 |---|---|
 | 2026-12-08 | 初版作成 |
+| 2026-12-08 | HANDOFF.md を追加（gateway 側 S6・S7 の完了を反映した引き継ぎ書） |
 | 2026-12-08 | 名前を teraclaw に（リポジトリ改名）。gateway は ZeroClaw のフォークを優先（Q11 決定）、スキルは teraclaw 専用で持ち出し可能に（Q13、R-007 を見送り・R-016 で改訂） |
 | 2026-12-08 | gateway を置き換え・併用できる作りを明記（§1.2・§4.1・§6・§8.2・§8.5）。最初に優先する gateway を未決に（§9.2 Q11）、置き換えの判断の条件を追加（Q12）、旧 Q9 を Q12 に統合。版は上げない |
