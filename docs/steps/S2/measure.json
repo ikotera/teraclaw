@@ -1,0 +1,347 @@
+{
+ "fg": {
+  "load_before": "{ 3.70 9.81 11.99 }",
+  "front_app_at_3s": "\"teraclaw\" ASN:0x0-0x3b8eb8b: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "idle_cpu_s_per_10s_foreground": 0.09,
+  "front_app_at_13s": "\"teraclaw\" ASN:0x0-0x3b8eb8b: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "footprint_13s_mb": {
+   "now": 68.7,
+   "peak": 75.0
+  },
+  "front_app_after_scroll": "\"teraclaw\" ASN:0x0-0x3b8eb8b: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "scroll_cpu_pct_of_core": 23.3,
+  "footprint_after_scroll_mb": {
+   "now": 90.3,
+   "peak": 90.3
+  },
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "ui",
+    "first_render_since_main_ms": "231.8",
+    "since_main_ms": "317.6",
+    "since_launch_ms": "335.0",
+    "_kind": "first_frame"
+   },
+   {
+    "rows": "3050",
+    "ms": "3.17",
+    "_kind": "rebuild"
+   },
+   {
+    "window_active": "true",
+    "rows": "3030",
+    "_kind": "autoscroll_start"
+   },
+   {
+    "mode": "ui",
+    "frames": "359",
+    "avg_ms": "16.71",
+    "max_ms": "34.47",
+    "p99_ms": "16.82",
+    "over_16_7_pct": "0.56",
+    "over_25_pct": "0.28",
+    "_kind": "frames"
+   },
+   {
+    "mode": "ui",
+    "frames": "359",
+    "avg_ms": "2.45",
+    "max_ms": "33.56",
+    "p99_ms": "5.59",
+    "over_16_7_pct": "0.28",
+    "_kind": "work"
+   },
+   {
+    "mode": "ui",
+    "elapsed_s": "6.01",
+    "window_active": "true",
+    "_kind": "activity_end"
+   }
+  ],
+  "load_after": "{ 3.66 9.33 11.75 }",
+  "binary_bytes": 26189040,
+  "measured_at": "2026-12-08 22:33:20 +0900"
+ },
+ "bg(修正前の版)": {
+  "load_before": "{ 6.69 13.13 13.34 }",
+  "footprint_10s_mb": {
+   "now": 64.6,
+   "peak": 71.1
+  },
+  "idle_cpu_s_per_10s_background": 0.02,
+  "front_app_during_idle": "\"Hermes\" ASN:0x0-0x3798795: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "scroll_cpu_pct_of_core": 10.5,
+  "footprint_after_scroll_mb": {
+   "now": 81.1,
+   "peak": 87.4
+  },
+  "idle_cpu_after_scroll_s_per_10s": 0.0,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "ui",
+    "first_render_since_main_ms": "1110.4",
+    "since_main_ms": "1194.9",
+    "since_launch_ms": "1796.4",
+    "_kind": "first_frame"
+   },
+   {
+    "rows": "3050",
+    "ms": "2.48",
+    "_kind": "rebuild"
+   },
+   {
+    "window_active": "false",
+    "rows": "3030",
+    "_kind": "autoscroll_start"
+   },
+   {
+    "mode": "ui",
+    "frames": "240",
+    "avg_ms": "33.40",
+    "max_ms": "41.79",
+    "p99_ms": "33.86",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "ui",
+    "frames": "240",
+    "avg_ms": "2.19",
+    "max_ms": "33.10",
+    "p99_ms": "4.89",
+    "over_16_7_pct": "0.42",
+    "_kind": "work"
+   },
+   {
+    "mode": "ui",
+    "elapsed_s": "8.02",
+    "window_active": "false",
+    "_kind": "activity_end"
+   }
+  ],
+  "saved_ui_state": false,
+  "load_after": "{ 4.68 11.70 12.80 }",
+  "first_frame_ms_runs": [
+   228.3,
+   247.9,
+   253.5,
+   270.9,
+   282.6
+  ],
+  "first_frame_ms_median": 253.5,
+  "first_frame_ms_max": 282.6,
+  "binary_bytes": 26189040,
+  "measured_at": "2026-12-08 22:32:01 +0900"
+ },
+ "bg+TERACLAW_FETCH_FOREGROUND=1(修正前の版)": {
+  "load_before": "{ 5.59 7.58 10.59 }",
+  "footprint_10s_mb": {
+   "now": 72.7,
+   "peak": 72.7
+  },
+  "idle_cpu_s_per_10s_background": 0.03,
+  "front_app_during_idle": "\"Hermes\" ASN:0x0-0x3798795: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "scroll_cpu_pct_of_core": 13.1,
+  "footprint_after_scroll_mb": {
+   "now": 67.4,
+   "peak": 73.7
+  },
+  "idle_cpu_after_scroll_s_per_10s": 0.01,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "ui",
+    "first_render_since_main_ms": "168.6",
+    "since_main_ms": "198.5",
+    "since_launch_ms": "206.8",
+    "_kind": "first_frame"
+   },
+   {
+    "rows": "3050",
+    "ms": "1.30",
+    "_kind": "rebuild"
+   },
+   {
+    "window_active": "false",
+    "rows": "3030",
+    "_kind": "autoscroll_start"
+   },
+   {
+    "mode": "ui",
+    "frames": "237",
+    "avg_ms": "33.75",
+    "max_ms": "120.33",
+    "p99_ms": "39.46",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "ui",
+    "frames": "237",
+    "avg_ms": "2.82",
+    "max_ms": "20.19",
+    "p99_ms": "6.70",
+    "over_16_7_pct": "0.42",
+    "_kind": "work"
+   },
+   {
+    "mode": "ui",
+    "elapsed_s": "8.00",
+    "window_active": "false",
+    "_kind": "activity_end"
+   }
+  ],
+  "saved_ui_state": false,
+  "load_after": "{ 4.45 7.00 10.22 }",
+  "binary_bytes": 26189040,
+  "measured_at": "2026-12-08 22:36:42 +0900",
+  "env": {
+   "TERACLAW_FETCH_FOREGROUND": "1"
+  }
+ },
+ "bg": {
+  "load_before": "{ 7.52 7.85 9.52 }",
+  "footprint_10s_mb": {
+   "now": 50.4,
+   "peak": 57.0
+  },
+  "idle_cpu_s_per_10s_background": 0.02,
+  "front_app_during_idle": "\"Hermes\" ASN:0x0-0x3798795: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "scroll_cpu_pct_of_core": 13.2,
+  "footprint_after_scroll_mb": {
+   "now": 67.0,
+   "peak": 73.3
+  },
+  "idle_cpu_after_scroll_s_per_10s": 0.0,
+  "exit_code": -15,
+  "stats": [
+   {
+    "rows": "3050",
+    "ms": "1.43",
+    "_kind": "rebuild"
+   },
+   {
+    "mode": "ui",
+    "first_render_since_main_ms": "840.5",
+    "since_main_ms": "917.7",
+    "since_launch_ms": "1517.4",
+    "_kind": "first_frame"
+   },
+   {
+    "window_active": "false",
+    "rows": "3030",
+    "_kind": "autoscroll_start"
+   },
+   {
+    "mode": "ui",
+    "frames": "240",
+    "avg_ms": "33.40",
+    "max_ms": "48.81",
+    "p99_ms": "33.44",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "ui",
+    "frames": "240",
+    "avg_ms": "2.71",
+    "max_ms": "13.12",
+    "p99_ms": "7.34",
+    "over_16_7_pct": "0.00",
+    "_kind": "work"
+   },
+   {
+    "mode": "ui",
+    "elapsed_s": "8.02",
+    "window_active": "false",
+    "_kind": "activity_end"
+   }
+  ],
+  "saved_ui_state": false,
+  "load_after": "{ 5.30 7.22 9.20 }",
+  "first_frame_ms_runs": [
+   228.9,
+   229.4,
+   234.2,
+   247.7,
+   298.6
+  ],
+  "first_frame_ms_median": 234.2,
+  "first_frame_ms_max": 298.6,
+  "binary_bytes": 26189040,
+  "measured_at": "2026-12-08 22:44:12 +0900",
+  "env": {}
+ },
+ "bg+TERACLAW_FETCH_FOREGROUND=1": {
+  "load_before": "{ 5.14 7.06 9.10 }",
+  "footprint_10s_mb": {
+   "now": 66.6,
+   "peak": 71.3
+  },
+  "idle_cpu_s_per_10s_background": 0.0,
+  "front_app_during_idle": "\"Hermes\" ASN:0x0-0x3798795: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none",
+  "scroll_cpu_pct_of_core": 12.5,
+  "footprint_after_scroll_mb": {
+   "now": 82.1,
+   "peak": 88.4
+  },
+  "idle_cpu_after_scroll_s_per_10s": 0.0,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "ui",
+    "first_render_since_main_ms": "177.5",
+    "since_main_ms": "211.8",
+    "since_launch_ms": "220.6",
+    "_kind": "first_frame"
+   },
+   {
+    "rows": "3050",
+    "ms": "1.29",
+    "_kind": "rebuild"
+   },
+   {
+    "window_active": "false",
+    "rows": "3030",
+    "_kind": "autoscroll_start"
+   },
+   {
+    "mode": "ui",
+    "frames": "239",
+    "avg_ms": "33.47",
+    "max_ms": "55.98",
+    "p99_ms": "37.09",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "ui",
+    "frames": "239",
+    "avg_ms": "2.76",
+    "max_ms": "17.74",
+    "p99_ms": "9.33",
+    "over_16_7_pct": "0.42",
+    "_kind": "work"
+   },
+   {
+    "mode": "ui",
+    "elapsed_s": "8.02",
+    "window_active": "false",
+    "_kind": "activity_end"
+   }
+  ],
+  "saved_ui_state": false,
+  "load_after": "{ 3.65 6.42 8.76 }",
+  "binary_bytes": 26189040,
+  "measured_at": "2026-12-08 22:44:58 +0900",
+  "env": {
+   "TERACLAW_FETCH_FOREGROUND": "1"
+  }
+ }
+}

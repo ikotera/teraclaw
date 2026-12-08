@@ -4,6 +4,7 @@
     cargo build -p teraclaw-app --release
     python3 scripts/s0_gpui_measure.py [empty list stream editor] [--out results.json]
 
+アプリは `teraclaw measure <モード>` で起動する（引数なしの起動は S2 からの本来の画面）。
 各モードで次を行い、最後に必ずプロセスを終了させる（アプリ側にも TERACLAW_QUIT_SECS の保険を渡す）。
   t=0      起動（TERACLAW_LAUNCH_NS に起動直前の時刻を渡し、初回描画の時間をアプリが出す）
   t=10s    vmmap --summary の Physical footprint（起動後 10 秒）
@@ -91,7 +92,7 @@ def run_mode(mode: str, workdir: Path, extra_env: dict[str, str]) -> dict:
     env["TERACLAW_LAUNCH_NS"] = str(time.time_ns())
     t0 = time.monotonic()
     with log.open("w") as f:
-        proc = subprocess.Popen([str(BIN), mode], stdout=f, stderr=subprocess.STDOUT, env=env)
+        proc = subprocess.Popen([str(BIN), "measure", mode], stdout=f, stderr=subprocess.STDOUT, env=env)
     res: dict = {"mode": mode, "pid": proc.pid, "env": extra_env}
     try:
         wait_until(t0, 10)
@@ -143,7 +144,7 @@ def first_frame_runs(mode: str, n: int, extra_env: dict[str, str]) -> list[float
         env.update({"TERACLAW_MEASURE": "1", "TERACLAW_START_SECS": "999", "TERACLAW_QUIT_SECS": "2.5"})
         env.update(extra_env)
         env["TERACLAW_LAUNCH_NS"] = str(time.time_ns())
-        out = subprocess.run([str(BIN), mode], capture_output=True, text=True, env=env, timeout=30)
+        out = subprocess.run([str(BIN), "measure", mode], capture_output=True, text=True, env=env, timeout=30)
         for line in out.stderr.splitlines():
             if line.startswith("TERACLAW_STAT first_frame"):
                 v = parse_kv(line).get("since_launch_ms")

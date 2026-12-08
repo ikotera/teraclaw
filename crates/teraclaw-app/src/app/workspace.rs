@@ -1,0 +1,1124 @@
+//! 窓全体（[`Workspace`]）: データの受け取り、一覧の組み立て、選択、割り当て・アーカイブ・取り消し、
+//! 境界のドラッグ、状態の保存、計測。描画は区画ごとに `sessions.rs`・`chrome.rs` に分けた。
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::component::theme::Theme;
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use teraclaw_core::aggregate::{SessionRow, SortOrder, build_rows};
+use teraclaw_core::archive::{ArchiveStore, SessionKey};
+use teraclaw_core::edit::{EditJournal, SessionEdit, Touched};
+use teraclaw_core::listing::{ListFacet, ListItem, ListQuery, ListView, build_list};
+use teraclaw_core::project::ProjectStore;
+use teraclaw_core::ui_state::{Boundary, PaneLayout, ResolvedLayout, UiState, WindowRect};
+use teraclaw_core::{Backend as _, Timestamp};
+
+use super::chrome::{self, STATUS_H, TAB_H, placeholder, tab_bar};
+use super::settings::Settings;
+use super::{
+    About, AssignProject, CloseWindow, CopySessionId, FocusList, FocusSearch, MinimizeWindow,
+    Refresh, SelectNext, SelectPrev, SetFacet, SortProject, SortUpdated, ToggleArchive, ToggleSort,
+    Unassign, Undo, ZoomWindow,
+};
+use crate::data::{Command, Snapshot, Worker};
+use crate::demo::DemoBackend;
+use crate::stats::{self, FrameStats};
+
+/// 一覧の1行の高さ。
+pub const ROW_H: f32 = 44.0;
+
+/// プロジェクト・アーカイブの保管庫。
+pub struct Stores {
+    pub dir: Option<PathBuf>,
+    pub projects: ProjectStore,
+    pub archive: ArchiveStore,
+    /// 書き込んでよいか（デモ・読み込みの失敗では書かない）。
+    pub persist_projects: bool,
+    pub persist_archive: bool,
+    pub warnings: Vec<String>,
+}
+
+impl Stores {
+    /// 読み込む（窓を開く前に呼ぶ）。デモではデモの割り当てを使い、何も保存しない。
+    pub fn load(dir: Option<PathBuf>, demo: Option<&DemoBackend>, settings: &Settings) -> Self {
+        let nowhere = Path::new("/nonexistent-teraclaw");
+        let base = dir.clone().unwrap_or_else(|| nowhere.to_path_buf());
+        if let Some(d) = demo {
+            let mut archive = ArchiveStore::in_memory();
+            if settings.demo_archived > 0
+                && let Ok(list) = d.list_sessions()
+            {
+                for s in list.iter().take(settings.demo_archived) {
+                    archive.set_archived(&SessionKey::of(s), true);
+                }
+            }
+            return Self {
+                dir,
+                projects: d.project_store(nowhere),
+                archive,
+                persist_projects: false,
+                persist_archive: false,
+                warnings: Vec::new(),
+            };
+        }
+        let mut warnings = Vec::new();
+        let (projects, persist_projects) = match ProjectStore::open(&base) {
+            Ok(p) => (p, dir.is_some()),
+            Err(e) => {
+                warnings.push(e.to_string());
+                (ProjectStore::empty(&base), false)
+            }
+        };
+        let (archive, persist_archive) = match ArchiveStore::open(&base) {
+            Ok(a) => (a, dir.is_some()),
+            Err(e) => {
+                warnings.push(e.to_string());
+                (ArchiveStore::in_memory(), false)
+            }
+        };
+        for w in &warnings {
+            eprintln!("teraclaw: {w}（この起動では保存しない）");
+        }
+        Self {
+            dir,
+            projects,
+            archive,
+            persist_projects,
+            persist_archive,
+            warnings,
+        }
+    }
+}
+
+/// 境界のドラッグの途中の状態。
+struct Drag {
+    boundary: Boundary,
+    start: Point<Pixels>,
+    layout: PaneLayout,
+    resolved: ResolvedLayout,
+}
+
+/// 自動スクロールの計測（`TERACLAW_UI_AUTOSCROLL`）。
+#[derive(Default)]
+struct Measure {
+    running: Option<Instant>,
+    frames: FrameStats,
+    render_started: Rc<Cell<Option<Instant>>>,
+    work_ms: Rc<RefCell<Vec<f64>>>,
+    first_render_done: bool,
+}
+
+pub struct Workspace {
+    pub(super) settings: Settings,
+    pub(super) focus: FocusHandle,
+    pub list_focus: FocusHandle,
+    pub(super) search: Entity<InputState>,
+    pub(super) list_scroll: UniformListScrollHandle,
+    // データ
+    pub(super) snapshot: Option<Snapshot>,
+    pub(super) rows: Rc<Vec<SessionRow>>,
+    archived: Vec<bool>,
+    pub(super) view: Rc<ListView>,
+    pub(super) query: ListQuery,
+    pub(super) selected: Option<SessionKey>,
+    pub(super) selected_pos: Option<usize>,
+    context_target: Option<SessionKey>,
+    initial_select: Option<usize>,
+    pub(super) now: Timestamp,
+    // 保管庫と取り消し
+    pub(super) stores: Stores,
+    journal: EditJournal,
+    // 画面
+    pub(super) ui: UiState,
+    drag: Option<Drag>,
+    pub(super) notice: Option<SharedString>,
+    notice_task: Option<Task<()>>,
+    commands: mpsc::Sender<Command>,
+    measure: Measure,
+    main_started: Instant,
+    _subs: Vec<Subscription>,
+    _tasks: Vec<Task<()>>,
+}
+
+fn stat(line: &str) {
+    eprintln!("TERACLAW_STAT {line}");
+}
+
+fn now_ns() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn rect_of(bounds: WindowBounds) -> WindowRect {
+    let (b, maximized) = match bounds {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) => (b, true),
+        WindowBounds::Fullscreen(b) => (b, false),
+    };
+    WindowRect {
+        x: f32::from(b.origin.x),
+        y: f32::from(b.origin.y),
+        width: f32::from(b.size.width),
+        height: f32::from(b.size.height),
+        maximized,
+    }
+}
+
+impl Workspace {
+    pub fn new(
+        settings: Settings,
+        stores: Stores,
+        mut ui: UiState,
+        worker: Worker,
+        main_started: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        ui.layout = settings.apply_layout(ui.layout);
+        // 窓を動かさずに終えても位置と大きさを保存できるよう、開いた時点の値を持つ
+        ui.window = Some(rect_of(window.window_bounds()));
+        if let Some(sort) = settings.sort {
+            ui.sort = sort;
+        }
+        let query = ListQuery {
+            facet: settings.facet.unwrap_or(ListFacet::All),
+            sort: ui.sort,
+            text: settings.query.clone().unwrap_or_default(),
+            include_empty: false,
+        };
+        let initial_text = query.text.clone();
+        let search = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("検索");
+            if !initial_text.is_empty() {
+                s.set_value(initial_text, window, cx);
+            }
+            s
+        });
+        let mut subs = Vec::new();
+        subs.push(cx.subscribe_in(
+            &search,
+            window,
+            |this, state, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => {
+                    let text = state.read(cx).value().to_string();
+                    if text != this.query.text {
+                        this.query.text = text;
+                        this.rebuild_view();
+                        this.list_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { .. } => {
+                    window.focus(&this.list_focus, cx);
+                    if this.selected_pos.is_none() {
+                        this.move_selection(1, cx);
+                    }
+                }
+                _ => {}
+            },
+        ));
+        // 窓が前面か裏かで取り直しの間隔を変える（開いた時点では裏。前面になれば知らせが来る）
+        let force_fg = settings.fetch_foreground;
+        let _ = worker
+            .commands
+            .send(Command::Foreground(window.is_window_active() || force_fg));
+        subs.push(cx.observe_window_activation(window, |this, window, cx| {
+            let active = window.is_window_active() || this.settings.fetch_foreground;
+            let _ = this.commands.send(Command::Foreground(active));
+            cx.notify();
+        }));
+        // OS の外観（ライト・ダーク）に従う（固定していなければ）
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            if this.settings.appearance.is_none() {
+                Theme::sync_system_appearance(Some(window), cx);
+            }
+        }));
+        subs.push(cx.observe_window_bounds(window, |this, window, _| {
+            this.ui.window = Some(rect_of(window.window_bounds()));
+        }));
+        subs.push(cx.on_app_quit(|this, _| {
+            this.save_ui_state_now();
+            async {}
+        }));
+        let entity = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let bounds = rect_of(window.window_bounds());
+            let _ = entity.update(cx, |this, _| {
+                this.ui.window = Some(bounds);
+                this.save_ui_state_now();
+            });
+            true
+        });
+
+        let mut tasks = Vec::new();
+        // 取得のスレッドから結果を受け取る
+        let snapshots = worker.snapshots;
+        tasks.push(cx.spawn(async move |this, cx| {
+            while let Ok(snap) = snapshots.recv().await {
+                if this
+                    .update(cx, |this, cx| this.apply_snapshot(snap, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        // 相対時刻（「3分前」）を 1 分ごとに描き直す
+        tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                if this
+                    .update(cx, |this, cx| {
+                        this.now = Timestamp::now();
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        if let Some(q) = settings.quit_secs {
+            tasks.push(cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(q.max(0.0)))
+                    .await;
+                cx.update(|cx| cx.quit());
+            }));
+        }
+        if let Some(after) = settings.autoscroll_after {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(after.max(0.0)))
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    stat(&format!(
+                        "autoscroll_start window_active={} rows={}",
+                        window.is_window_active(),
+                        this.view.items.len()
+                    ));
+                    this.measure.running = Some(Instant::now());
+                    cx.notify();
+                });
+            }));
+        }
+        for w in &stores.warnings {
+            eprintln!("teraclaw: {w}");
+        }
+        let notice = stores
+            .warnings
+            .first()
+            .map(|w| SharedString::from(format!("設定を読めない: {w}")));
+
+        Self {
+            initial_select: settings.select,
+            settings,
+            focus: cx.focus_handle(),
+            list_focus: cx.focus_handle(),
+            search,
+            list_scroll: UniformListScrollHandle::new(),
+            snapshot: None,
+            rows: Rc::new(Vec::new()),
+            archived: Vec::new(),
+            view: Rc::new(ListView::default()),
+            query,
+            selected: None,
+            selected_pos: None,
+            context_target: None,
+            now: Timestamp::now(),
+            stores,
+            journal: EditJournal::new(),
+            ui,
+            drag: None,
+            notice,
+            notice_task: None,
+            commands: worker.commands,
+            measure: Measure::default(),
+            main_started,
+            _subs: subs,
+            _tasks: tasks,
+        }
+    }
+
+    // ---- データ ----
+
+    fn apply_snapshot(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+        let rows_changed = match &self.snapshot {
+            None => true,
+            Some(old) => {
+                !std::sync::Arc::ptr_eq(&old.sessions, &snap.sessions)
+                    || old.running != snap.running
+                    || !std::sync::Arc::ptr_eq(&old.live, &snap.live)
+            }
+        };
+        self.snapshot = Some(snap);
+        self.now = Timestamp::now();
+        if rows_changed {
+            let started = Instant::now();
+            self.rebuild_rows();
+            if self.settings.measure {
+                stat(&format!(
+                    "rebuild rows={} ms={:.2}",
+                    self.rows.len(),
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+            }
+            if let Some(n) = self.initial_select.take() {
+                self.select_nth_row(n);
+            } else if self.selected.is_none()
+                && self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| !s.sessions.is_empty())
+            {
+                // Mail と同じく、最初は先頭の行を選ぶ
+                self.select_nth_row(0);
+            }
+        }
+        cx.notify();
+    }
+
+    fn rebuild_rows(&mut self) {
+        let Some(s) = &self.snapshot else {
+            return;
+        };
+        let rows = build_rows(
+            (*s.sessions).clone(),
+            s.running.as_deref(),
+            &s.live,
+            &self.stores.projects,
+        );
+        self.rows = Rc::new(rows);
+        self.recompute_archived();
+    }
+
+    fn recompute_archived(&mut self) {
+        self.archived = self
+            .rows
+            .iter()
+            .map(|r| self.stores.archive.is_archived(&SessionKey::of(&r.session)))
+            .collect();
+        self.rebuild_view();
+    }
+
+    pub(super) fn rebuild_view(&mut self) {
+        self.view = Rc::new(build_list(&self.rows, &self.archived, &self.query));
+        self.refresh_selected_pos();
+    }
+
+    fn refresh_selected_pos(&mut self) {
+        self.selected_pos = self.selected.as_ref().and_then(|key| {
+            self.view.items.iter().position(|it| match it {
+                ListItem::Row(i) => self.rows.get(*i).is_some_and(|r| {
+                    r.session.backend == key.backend && r.session.id.as_str() == key.session_id
+                }),
+                ListItem::Header { .. } => false,
+            })
+        });
+    }
+
+    /// 一覧の位置 → 行。
+    pub(super) fn row_at(&self, pos: usize) -> Option<&SessionRow> {
+        match self.view.items.get(pos)? {
+            ListItem::Row(i) => self.rows.get(*i),
+            ListItem::Header { .. } => None,
+        }
+    }
+
+    pub(super) fn is_archived_row(&self, row_index: usize) -> bool {
+        self.archived.get(row_index).copied().unwrap_or(false)
+    }
+
+    pub(super) fn selected_row(&self) -> Option<&SessionRow> {
+        self.selected_pos.and_then(|p| self.row_at(p))
+    }
+
+    fn select_nth_row(&mut self, n: usize) {
+        let pos = self
+            .view
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| matches!(it, ListItem::Row(_)))
+            .nth(n)
+            .map(|(p, _)| p);
+        if let Some(p) = pos {
+            self.select_pos(p);
+            self.list_scroll.scroll_to_item(p, ScrollStrategy::Center);
+        }
+    }
+
+    pub(super) fn select_pos(&mut self, pos: usize) {
+        if let Some(row) = self.row_at(pos) {
+            self.selected = Some(SessionKey::of(&row.session));
+            self.selected_pos = Some(pos);
+        }
+    }
+
+    fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(p) = self.view.step_row(self.selected_pos, step) {
+            self.select_pos(p);
+            self.list_scroll.scroll_to_item(p, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
+
+    // ---- 変更（割り当て・アーカイブ）と取り消し ----
+
+    fn target(&self) -> Option<SessionKey> {
+        self.context_target
+            .clone()
+            .or_else(|| self.selected.clone())
+    }
+
+    fn apply_edit(&mut self, edit: SessionEdit, cx: &mut Context<Self>) {
+        let label = edit.label_ja();
+        let result = self
+            .journal
+            .apply(edit, &mut self.stores.projects, &mut self.stores.archive);
+        match result {
+            Ok(Some(touched)) => {
+                self.after_edit(touched, cx);
+                self.set_notice(format!("{label}をした（⌘Z で取り消す）"), cx);
+            }
+            Ok(None) => {}
+            Err(e) => self.set_notice(format!("{label}に失敗した: {e}"), cx),
+        }
+    }
+
+    fn after_edit(&mut self, touched: Touched, cx: &mut Context<Self>) {
+        if touched.projects {
+            self.rebuild_rows();
+            if self.stores.persist_projects {
+                let store = self.stores.projects.clone();
+                self.save_in_background(move || store.save().map_err(|e| e.to_string()), cx);
+            }
+        }
+        if touched.archive {
+            self.recompute_archived();
+            if self.stores.persist_archive {
+                let store = self.stores.archive.clone();
+                self.save_in_background(move || store.save().map_err(|e| e.to_string()), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// ファイルへの書き込みを UI のスレッドの外で行い、失敗したら G に出す。
+    fn save_in_background(
+        &mut self,
+        f: impl FnOnce() -> Result<(), String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx.background_executor().spawn(async move { f() });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.set_notice(format!("保存に失敗した: {e}"), cx)
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn set_notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice = Some(text.into());
+        self.notice_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.notice = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    // ---- 画面の状態の保存 ----
+
+    fn save_ui_state_now(&mut self) {
+        let Some(dir) = self.stores.dir.clone() else {
+            return;
+        };
+        self.ui.sort = self.query.sort;
+        if let Err(e) = self.ui.save(&dir) {
+            eprintln!("teraclaw: 画面の状態を保存できない: {e}");
+        }
+    }
+
+    fn save_ui_state_later(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.stores.dir.clone() else {
+            return;
+        };
+        self.ui.sort = self.query.sort;
+        let state = self.ui.clone();
+        self.save_in_background(move || state.save(&dir).map_err(|e| e.to_string()), cx);
+    }
+
+    // ---- 操作（アクション） ----
+
+    fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.commands.send(Command::Refresh);
+        self.set_notice("更新している…".into(), cx);
+    }
+
+    fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    fn on_focus_list(&mut self, _: &FocusList, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.list_focus, cx);
+    }
+
+    fn on_select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_selection(1, cx);
+    }
+
+    fn on_select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_selection(-1, cx);
+    }
+
+    pub(super) fn set_sort(&mut self, sort: SortOrder, cx: &mut Context<Self>) {
+        if self.query.sort != sort {
+            self.query.sort = sort;
+            self.rebuild_view();
+            if let Some(p) = self.selected_pos {
+                self.list_scroll.scroll_to_item(p, ScrollStrategy::Center);
+            }
+            self.save_ui_state_later(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_toggle_sort(
+        &mut self,
+        _: &ToggleSort,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = match self.query.sort {
+            SortOrder::Updated => SortOrder::Project,
+            SortOrder::Project => SortOrder::Updated,
+        };
+        self.set_sort(next, cx);
+    }
+
+    fn on_sort_updated(&mut self, _: &SortUpdated, _: &mut Window, cx: &mut Context<Self>) {
+        self.set_sort(SortOrder::Updated, cx);
+    }
+
+    fn on_sort_project(&mut self, _: &SortProject, _: &mut Window, cx: &mut Context<Self>) {
+        self.set_sort(SortOrder::Project, cx);
+    }
+
+    pub(super) fn set_facet(&mut self, f: &SetFacet, _: &mut Window, cx: &mut Context<Self>) {
+        if self.query.facet != f.facet {
+            self.query.facet = f.facet;
+            self.rebuild_view();
+            self.list_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            cx.notify();
+        }
+    }
+
+    fn on_undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
+        match self
+            .journal
+            .undo(&mut self.stores.projects, &mut self.stores.archive)
+        {
+            Ok(Some((edit, touched))) => {
+                self.after_edit(touched, cx);
+                self.set_notice(format!("{}を取り消した", edit.label_ja()), cx);
+            }
+            Ok(None) => self.set_notice("取り消せる操作が無い".into(), cx),
+            Err(e) => self.set_notice(format!("取り消しに失敗した: {e}"), cx),
+        }
+    }
+
+    fn on_toggle_archive(&mut self, _: &ToggleArchive, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.target() else {
+            return;
+        };
+        let archived = self.stores.archive.is_archived(&key);
+        self.apply_edit(
+            SessionEdit::Archive {
+                key,
+                archived: !archived,
+            },
+            cx,
+        );
+    }
+
+    fn on_assign(&mut self, a: &AssignProject, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.target() else {
+            return;
+        };
+        self.apply_edit(
+            SessionEdit::Assign {
+                key,
+                project: Some(a.project.clone()),
+            },
+            cx,
+        );
+    }
+
+    fn on_unassign(&mut self, _: &Unassign, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.target() else {
+            return;
+        };
+        self.apply_edit(SessionEdit::Assign { key, project: None }, cx);
+    }
+
+    fn on_copy_id(&mut self, _: &CopySessionId, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.target() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(key.session_id.clone()));
+        self.set_notice(format!("ID をコピーした: {}", key.session_id), cx);
+    }
+
+    fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
+        self.ui.window = Some(rect_of(window.window_bounds()));
+        self.save_ui_state_now();
+        window.remove_window();
+    }
+
+    fn on_minimize(&mut self, _: &MinimizeWindow, window: &mut Window, _: &mut Context<Self>) {
+        window.minimize_window();
+    }
+
+    fn on_zoom(&mut self, _: &ZoomWindow, window: &mut Window, _: &mut Context<Self>) {
+        window.zoom_window();
+    }
+
+    fn on_about(&mut self, _: &About, window: &mut Window, cx: &mut Context<Self>) {
+        window.open_alert_dialog(cx, |alert, _, _| {
+            alert
+                .title(format!("teraclaw v{}", teraclaw_core::VERSION))
+                .description(
+                    "AI エージェントの gateway（ZeroClaw のフォーク）を操作するデッキ。\nRust（GPUI＋GPUI Kit）製。",
+                )
+        });
+    }
+
+    /// 行の右クリック: 選んでから、OS の標準のメニューを出す。
+    pub(super) fn open_context_menu(
+        &mut self,
+        pos: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.row_at(pos) else {
+            return;
+        };
+        let key = SessionKey::of(&row.session);
+        let current = row.project.clone();
+        let archived = self.stores.archive.is_archived(&key);
+        self.select_pos(pos);
+        self.context_target = Some(key);
+        window.focus(&self.list_focus, cx);
+        cx.notify();
+
+        let mut assign = NativeMenu::new();
+        let projects = self.stores.projects.projects();
+        if projects.is_empty() {
+            assign = assign.menu_with_disabled(
+                "プロジェクトがない（teraclaw-cli projects add で追加）",
+                true,
+                Box::new(Refresh),
+            );
+        }
+        for p in projects {
+            let checked = current.as_deref() == Some(p.name.as_str());
+            assign = assign.menu_with_check(
+                p.name.clone(),
+                checked,
+                Box::new(AssignProject {
+                    project: p.name.clone(),
+                }),
+            );
+        }
+        assign = assign.separator().menu_with_disabled(
+            "未分類に戻す",
+            current.is_none(),
+            Box::new(Unassign),
+        );
+        let menu = NativeMenu::new()
+            .submenu("プロジェクトへ割り当て", assign)
+            .menu(
+                if archived {
+                    "アーカイブから戻す"
+                } else {
+                    "アーカイブ"
+                },
+                Box::new(ToggleArchive),
+            )
+            .separator()
+            .menu("ID をコピー", Box::new(CopySessionId));
+        menu.show(at, window, cx);
+    }
+
+    // ---- 境界のドラッグ ----
+
+    /// 列の領域の大きさ（窓からステータスバーを除く）。
+    fn columns_size(window: &Window) -> (f32, f32) {
+        let s = window.viewport_size();
+        (
+            f32::from(s.width),
+            (f32::from(s.height) - STATUS_H).max(0.0),
+        )
+    }
+
+    /// 境界の計算に使う高さ（左列は帯の分を除く）。
+    fn boundary_height(boundary: Boundary, h: f32) -> f32 {
+        if boundary == Boundary::OverviewList {
+            (h - TAB_H).max(0.0)
+        } else {
+            h
+        }
+    }
+
+    pub(super) fn start_drag(
+        &mut self,
+        boundary: Boundary,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.click_count >= 2 {
+            self.ui.layout = self.ui.layout.reset(boundary);
+            self.drag = None;
+            self.save_ui_state_later(cx);
+            cx.notify();
+            return;
+        }
+        let (w, h) = Self::columns_size(window);
+        let resolved = self
+            .ui
+            .layout
+            .resolve(w, Self::boundary_height(boundary, h));
+        self.drag = Some(Drag {
+            boundary,
+            start: ev.position,
+            layout: self.ui.layout,
+            resolved,
+        });
+        cx.stop_propagation();
+    }
+
+    fn drag_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = &self.drag else {
+            return;
+        };
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.end_drag(cx);
+            return;
+        }
+        let (w, h) = Self::columns_size(window);
+        let delta = if d.boundary.is_vertical() {
+            f32::from(ev.position.x - d.start.x)
+        } else {
+            f32::from(ev.position.y - d.start.y)
+        };
+        let next = PaneLayout::dragged(
+            &d.layout,
+            &d.resolved,
+            d.boundary,
+            delta,
+            w,
+            Self::boundary_height(d.boundary, h),
+        );
+        if next != self.ui.layout {
+            self.ui.layout = next;
+            cx.notify();
+        }
+    }
+
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.take().is_some() {
+            self.save_ui_state_later(cx);
+            cx.notify();
+        }
+    }
+
+    /// 縦の境界（幅 0。線と、左右に 3 px ずつはみ出すつかみ）。
+    fn v_splitter(&self, b: Boundary, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let active = self.drag.as_ref().is_some_and(|d| d.boundary == b);
+        let ring = cx.theme().ring;
+        div()
+            .w(px(0.))
+            .h_full()
+            .flex_none()
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-0.5))
+                    .w(px(1.))
+                    .bg(if active { ring } else { border }),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("split-{b:?}")))
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-3.))
+                    .w(px(6.))
+                    .cursor_col_resize()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.start_drag(b, ev, window, cx)
+                        }),
+                    ),
+            )
+    }
+
+    /// 横の境界（高さ 0）。
+    fn h_splitter(&self, b: Boundary, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let active = self.drag.as_ref().is_some_and(|d| d.boundary == b);
+        let ring = cx.theme().ring;
+        div()
+            .h(px(0.))
+            .w_full()
+            .flex_none()
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(-0.5))
+                    .h(px(1.))
+                    .bg(if active { ring } else { border }),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("split-{b:?}")))
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(-3.))
+                    .h(px(6.))
+                    .cursor_row_resize()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.start_drag(b, ev, window, cx)
+                        }),
+                    ),
+            )
+    }
+
+    // ---- 計測 ----
+
+    fn measure_frame(&mut self, window: &mut Window) {
+        let Some(started) = self.measure.running else {
+            return;
+        };
+        let now = Instant::now();
+        self.measure.frames.tick(now);
+        let elapsed = now.duration_since(started).as_secs_f64();
+        if elapsed >= self.settings.run_secs {
+            match self.measure.frames.summary() {
+                Some(s) => eprintln!("{}", s.line("frames mode=ui")),
+                None => stat("frames mode=ui frames=0"),
+            }
+            if let Some(s) = stats::summarize(&self.measure.work_ms.borrow()) {
+                stat(&format!(
+                    "work mode=ui frames={} avg_ms={:.2} max_ms={:.2} p99_ms={:.2} over_16_7_pct={:.2}",
+                    s.frames, s.avg_ms, s.max_ms, s.p99_ms, s.over_budget_pct
+                ));
+            }
+            stat(&format!(
+                "activity_end mode=ui elapsed_s={elapsed:.2} window_active={}",
+                window.is_window_active()
+            ));
+            self.measure.running = None;
+            return;
+        }
+        // 1,500 px/秒で上下に往復する（S0 と同じ）
+        let travel = elapsed * 1_500.0;
+        let base = self.list_scroll.0.borrow().base_handle.clone();
+        let max = f64::from(f32::from(base.max_offset().y.abs()));
+        let y = if max <= 0.0 {
+            0.0
+        } else {
+            let period = max * 2.0;
+            let t = travel % period;
+            if t > max { period - t } else { t }
+        };
+        base.set_offset(point(px(0.), px(-(y as f32))));
+        window.request_animation_frame();
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.measure.render_started.set(Some(Instant::now()));
+        if !self.measure.first_render_done {
+            self.measure.first_render_done = true;
+            if self.settings.measure {
+                let main_started = self.main_started;
+                let launch_ns = self.settings.launch_ns;
+                let render_ms = main_started.elapsed().as_secs_f64() * 1000.0;
+                window.on_next_frame(move |_, _| {
+                    let main_ms = main_started.elapsed().as_secs_f64() * 1000.0;
+                    let launch = launch_ns
+                        .map(|l| format!("{:.1}", now_ns().saturating_sub(l) as f64 / 1e6))
+                        .unwrap_or_else(|| "NA".into());
+                    stat(&format!(
+                        "first_frame mode=ui first_render_since_main_ms={render_ms:.1} since_main_ms={main_ms:.1} since_launch_ms={launch}"
+                    ));
+                });
+            }
+        }
+        let measuring = self.measure.running.is_some();
+        self.measure_frame(window);
+
+        let (w, h) = Self::columns_size(window);
+        let r = self.ui.layout.resolve(w, h);
+        let r_left = self.ui.layout.resolve(w, (h - TAB_H).max(0.0));
+        let t = cx.theme().clone();
+
+        // 左列: 帯（A の見出しと更新）・A・B
+        let left = v_flex()
+            .w(px(r.left))
+            .flex_none()
+            .h_full()
+            .bg(t.sidebar)
+            .text_color(t.sidebar_foreground)
+            .child(self.render_left_header(cx))
+            .child(
+                div()
+                    .h(px(r_left.overview))
+                    .flex_none()
+                    .overflow_hidden()
+                    .child(self.render_overview(cx)),
+            )
+            .child(self.h_splitter(Boundary::OverviewList, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.render_sessions(window, cx)),
+            );
+        let chat = v_flex()
+            .w(px(r.chat))
+            .flex_none()
+            .h_full()
+            .child(tab_bar(&["チャット"], cx))
+            .child(placeholder("C チャット", "会話を開く画面は S3 で実装", cx));
+        let editor_col = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(
+                v_flex()
+                    .h(px(r.editor_h))
+                    .flex_none()
+                    .child(tab_bar(&["エディタ"], cx))
+                    .child(placeholder("D テキストエディタ", "S4 で実装", cx)),
+            )
+            .child(self.h_splitter(Boundary::EditorTerminal, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(placeholder("E ターミナル", "S4 で実装", cx)),
+            );
+        let right = v_flex()
+            .w(px(r.right))
+            .flex_none()
+            .h_full()
+            .child(tab_bar(&["ファイル", "Git", "＋"], cx))
+            .child(placeholder("F ファイルツリーと Git", "S4 で実装", cx));
+
+        let columns = h_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(left)
+            .child(self.v_splitter(Boundary::LeftChat, cx))
+            .child(chat)
+            .child(self.v_splitter(Boundary::ChatEditor, cx))
+            .child(editor_col)
+            .child(self.v_splitter(Boundary::EditorRight, cx))
+            .child(right);
+
+        let dragging = self.drag.as_ref().map(|d| d.boundary.is_vertical());
+        v_flex()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(t.background)
+            .text_color(t.foreground)
+            .text_size(px(chrome::TEXT))
+            .when(dragging == Some(true), |d| d.cursor_col_resize())
+            .when(dragging == Some(false), |d| d.cursor_row_resize())
+            .on_action(cx.listener(Self::on_refresh))
+            .on_action(cx.listener(Self::on_focus_search))
+            .on_action(cx.listener(Self::on_focus_list))
+            .on_action(cx.listener(Self::on_select_next))
+            .on_action(cx.listener(Self::on_select_prev))
+            .on_action(cx.listener(Self::on_toggle_sort))
+            .on_action(cx.listener(Self::on_sort_updated))
+            .on_action(cx.listener(Self::on_sort_project))
+            .on_action(cx.listener(Self::set_facet))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_toggle_archive))
+            .on_action(cx.listener(Self::on_assign))
+            .on_action(cx.listener(Self::on_unassign))
+            .on_action(cx.listener(Self::on_copy_id))
+            .on_action(cx.listener(Self::on_close_window))
+            .on_action(cx.listener(Self::on_minimize))
+            .on_action(cx.listener(Self::on_zoom))
+            .on_action(cx.listener(Self::on_about))
+            .on_mouse_move(cx.listener(Self::drag_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drag(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drag(cx)),
+            )
+            .child(columns)
+            .child(self.render_status_bar(cx))
+            .child({
+                // 最後に paint される要素で、render の開始からの CPU の仕事の時間を記録する（S0 と同じ）
+                let started = self.measure.render_started.clone();
+                let work = self.measure.work_ms.clone();
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, _, _| {
+                        if measuring && let Some(t) = started.take() {
+                            work.borrow_mut().push(t.elapsed().as_secs_f64() * 1000.0);
+                        }
+                    },
+                )
+                .absolute()
+                .size_0()
+            })
+    }
+}

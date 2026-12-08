@@ -124,6 +124,42 @@ impl Timestamp {
         )
     }
 
+    /// 今の時刻（OS の時計）。
+    pub fn now() -> Self {
+        let micros = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        Self::from_unix_micros(micros)
+    }
+
+    /// `now` から見た経過の短い表示（一覧の「最後の更新」）。経過時間だけで決めるので
+    /// タイムゾーンに依存しない（「昨日」は 24〜48 時間前の意味）。
+    ///
+    /// たった今（1 分未満・未来）／N 分前／N 時間前／昨日／N 日前（30 日未満）／
+    /// N か月前（1 年未満、30 日を 1 か月とみなす）／N 年前（365 日を 1 年とみなす）。
+    pub fn relative_ja(self, now: Timestamp) -> String {
+        let secs = now.unix_micros.saturating_sub(self.unix_micros) / 1_000_000;
+        const MIN: i64 = 60;
+        const HOUR: i64 = 60 * MIN;
+        const DAY: i64 = 24 * HOUR;
+        match secs {
+            s if s < MIN => "たった今".into(),
+            s if s < HOUR => format!("{}分前", s / MIN),
+            s if s < DAY => format!("{}時間前", s / HOUR),
+            s if s < 2 * DAY => "昨日".into(),
+            s if s < 30 * DAY => format!("{}日前", s / DAY),
+            s if s < 365 * DAY => format!("{}か月前", s / (30 * DAY)),
+            s => format!("{}年前", s / (365 * DAY)),
+        }
+    }
+
+    /// 経過の表示が次に変わるまでの秒数の目安（画面の描き直しの間隔に使う）。
+    pub fn relative_refresh_secs(self, now: Timestamp) -> u64 {
+        let secs = now.unix_micros.saturating_sub(self.unix_micros) / 1_000_000;
+        if secs < 3600 { 60 } else { 3600 }
+    }
+
     fn split(self) -> ((i64, i64, i64), i64, i64) {
         let secs = self.unix_micros.div_euclid(1_000_000);
         let micros = self.unix_micros.rem_euclid(1_000_000);
@@ -270,5 +306,31 @@ mod tests {
         assert_eq!(json, "\"2026-12-08T01:55:39.012351Z\"");
         let back: Option<Timestamp> = serde_json::from_str(&json).ok();
         assert_eq!(back, t);
+    }
+
+    #[test]
+    fn relative_labels() {
+        let now = Timestamp::from_unix_micros(1_800_000_000_000_000);
+        let ago = |secs: i64| Timestamp::from_unix_micros(now.unix_micros() - secs * 1_000_000);
+        let cases: [(i64, &str); 12] = [
+            (-30, "たった今"),
+            (0, "たった今"),
+            (59, "たった今"),
+            (60, "1分前"),
+            (3_599, "59分前"),
+            (3_600, "1時間前"),
+            (86_399, "23時間前"),
+            (86_400, "昨日"),
+            (2 * 86_400, "2日前"),
+            (29 * 86_400, "29日前"),
+            (95 * 86_400, "3か月前"),
+            (800 * 86_400, "2年前"),
+        ];
+        for (secs, want) in cases {
+            assert_eq!(ago(secs).relative_ja(now), want, "{secs} 秒前");
+        }
+        assert_eq!(ago(10).relative_refresh_secs(now), 60);
+        assert_eq!(ago(7_200).relative_refresh_secs(now), 3600);
+        assert!(Timestamp::now().unix_micros() > now.unix_micros() - 10_i64.pow(15));
     }
 }

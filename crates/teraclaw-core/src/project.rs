@@ -5,8 +5,9 @@
 //! （途中で落ちても元のファイルは壊れない）。壊れたファイルは読み込みで
 //! [`StoreError::Corrupt`] を返し、上書きしない（利用者が直すか退避するまで書き込みを拒む）。
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -252,6 +253,21 @@ impl ProjectStore {
             .filter(|name| self.project(name).is_some())
     }
 
+    /// 会話 → プロジェクトの表（`(backend, session_id)` → プロジェクト名）。存在しないプロジェクトへの
+    /// 対応は含めない。多数の会話をまとめて引くとき（一覧の組み立て）に使う（[`Self::project_of`] は
+    /// 1 件ずつ線形に探すので、数千件では遅い）。
+    pub fn assignment_index(&self) -> HashMap<(&str, &str), &str> {
+        let names: HashSet<&str> = self.data.projects.iter().map(|p| p.name.as_str()).collect();
+        let mut map = HashMap::with_capacity(self.data.assignments.len());
+        for a in &self.data.assignments {
+            if names.contains(a.project.as_str()) {
+                map.entry((a.backend.as_str(), a.session_id.as_str()))
+                    .or_insert(a.project.as_str());
+            }
+        }
+        map
+    }
+
     /// フォルダ（またはその中）に当たるプロジェクト。一番深く一致したものを返す。
     pub fn project_for_folder(&self, folder: &Path) -> Option<&Project> {
         self.data
@@ -263,42 +279,11 @@ impl ProjectStore {
 
     /// 一時ファイルに書いてから rename で置き換える。フォルダが無ければ作る。
     pub fn save(&self) -> Result<(), StoreError> {
-        let io_err = |path: &Path| {
-            let path = path.to_path_buf();
-            move |source| StoreError::Io { path, source }
-        };
-        let dir = self
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
-        fs::create_dir_all(&dir).map_err(io_err(&dir))?;
         let json = serde_json::to_string_pretty(&self.data).map_err(|e| StoreError::Io {
             path: self.path.clone(),
             source: io::Error::other(e),
         })?;
-        let tmp = dir.join(format!(".{PROJECTS_FILE}.tmp-{}", std::process::id()));
-        let write = || -> io::Result<()> {
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(json.as_bytes())?;
-            f.write_all(b"\n")?;
-            f.sync_all()?;
-            Ok(())
-        };
-        if let Err(e) = write() {
-            let _ = fs::remove_file(&tmp);
-            return Err(StoreError::Io {
-                path: tmp,
-                source: e,
-            });
-        }
-        fs::rename(&tmp, &self.path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            StoreError::Io {
-                path: self.path.clone(),
-                source: e,
-            }
-        })
+        crate::fsutil::write_atomic(&self.path, &json)
     }
 }
 
@@ -444,6 +429,29 @@ mod tests {
         .unwrap();
         let s = ProjectStore::open(&d.0).unwrap();
         assert_eq!(s.project_of("zeroclaw", "s"), None);
+        assert!(s.assignment_index().is_empty());
+    }
+
+    #[test]
+    fn index_matches_project_of() {
+        let mut s = ProjectStore::empty(Path::new("/nonexistent-teraclaw-test"));
+        s.add_project("アルファ", Path::new("/p/a")).unwrap();
+        s.add_project("beta", Path::new("/p/b")).unwrap();
+        for i in 0..50 {
+            let p = if i % 2 == 0 { "アルファ" } else { "beta" };
+            s.assign("zeroclaw", &format!("s{i}"), p).unwrap();
+        }
+        s.assign("hermes", "s0", "beta").unwrap();
+        let idx = s.assignment_index();
+        assert_eq!(idx.len(), 51);
+        for i in 0..50 {
+            let id = format!("s{i}");
+            assert_eq!(
+                idx.get(&("zeroclaw", id.as_str())).copied(),
+                s.project_of("zeroclaw", &id)
+            );
+        }
+        assert_eq!(idx.get(&("hermes", "s0")).copied(), Some("beta"));
     }
 
     #[test]

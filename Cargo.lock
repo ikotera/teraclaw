@@ -6647,17 +6647,18 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gpui-kit",
  "objc2-foundation 0.3.2",
  "smol",
  "teraclaw-core",
+ "teraclaw-zeroclaw",
 ]
 
 [[package]]
 name = "teraclaw-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6667,7 +6668,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6676,7 +6677,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-zeroclaw"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -97,6 +97,7 @@ impl RowFilter {
                 row.session.title.as_deref(),
                 Some(row.session.id.as_str()),
                 row.session.agent.as_deref(),
+                row.project.as_deref(),
             ];
             if !hay
                 .iter()
@@ -120,14 +121,15 @@ pub fn build_rows(
     live: &HashMap<SessionId, LiveState>,
     store: &ProjectStore,
 ) -> Vec<SessionRow> {
+    let index = store.assignment_index();
     sessions
         .into_iter()
         .map(|session| {
             let remote = running.map(|r| r.contains(&session.id));
             let state = effective_state(live.get(&session.id), remote);
-            let project = store
-                .project_of(&session.backend, session.id.as_str())
-                .map(str::to_owned);
+            let project = index
+                .get(&(session.backend.as_str(), session.id.as_str()))
+                .map(|p| (*p).to_owned());
             SessionRow {
                 session,
                 project,
@@ -142,7 +144,7 @@ pub fn filter_rows(rows: Vec<SessionRow>, filter: &RowFilter) -> Vec<SessionRow>
     rows.into_iter().filter(|r| filter.matches(r)).collect()
 }
 
-fn cmp_updated_desc(a: &SessionRow, b: &SessionRow) -> Ordering {
+pub(crate) fn cmp_updated_desc(a: &SessionRow, b: &SessionRow) -> Ordering {
     // 時刻の無いものは最後。同じ時刻なら ID で安定させる
     let ka = a.session.updated_at.or(a.session.created_at);
     let kb = b.session.updated_at.or(b.session.created_at);
@@ -155,11 +157,11 @@ fn cmp_updated_desc(a: &SessionRow, b: &SessionRow) -> Ordering {
     .then_with(|| a.session.id.cmp(&b.session.id))
 }
 
-/// 並べ替える（安定）。
-pub fn sort_rows(rows: &mut [SessionRow], order: SortOrder) {
+/// 2 行の順序（`order` の並べ方）。
+pub fn cmp_rows(order: SortOrder, a: &SessionRow, b: &SessionRow) -> Ordering {
     match order {
-        SortOrder::Updated => rows.sort_by(cmp_updated_desc),
-        SortOrder::Project => rows.sort_by(|a, b| {
+        SortOrder::Updated => cmp_updated_desc(a, b),
+        SortOrder::Project => {
             let pa = a.project.as_deref();
             let pb = b.project.as_deref();
             match (pa, pb) {
@@ -169,8 +171,13 @@ pub fn sort_rows(rows: &mut [SessionRow], order: SortOrder) {
                 (None, None) => Ordering::Equal,
             }
             .then_with(|| cmp_updated_desc(a, b))
-        }),
+        }
     }
+}
+
+/// 並べ替える（安定）。
+pub fn sort_rows(rows: &mut [SessionRow], order: SortOrder) {
+    rows.sort_by(|a, b| cmp_rows(order, a, b));
 }
 
 /// 状態ごとの件数。

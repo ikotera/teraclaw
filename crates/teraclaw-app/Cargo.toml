@@ -1,6 +1,6 @@
 [package]
 name = "teraclaw-app"
-description = "teraclaw の GUI（GPUI＋gpui-component）。S0 では計測用の画面"
+description = "teraclaw の GUI（GPUI＋GPUI Kit）。横断管理の画面（S2）と、S0 の計測用の画面（teraclaw measure）"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,8 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 teraclaw-core = { path = "../teraclaw-core" }
+teraclaw-zeroclaw = { path = "../teraclaw-zeroclaw" }
 gpui-kit = { version = "=0.13.0", features = ["tree-sitter-rust"] }
-# 計測用の刻み（TERACLAW_TICKER=thread）のチャンネル。gpui-component が既に使っている版
+# データの取得のスレッドから UI へ結果を渡すチャンネルと、計測用の刻み（TERACLAW_TICKER=thread）。
+# gpui-component が既に使っている版
 smol = "2"
 
 # macOS の App Nap（裏にある窓のタイマーの間引き）を止める計測用の選択肢（TERACLAW_NO_APP_NAP=1）。

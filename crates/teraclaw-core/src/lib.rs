@@ -7,24 +7,35 @@
 //! - [`state`] — 出来事の列から会話の状態を決める状態機械
 //! - [`aggregate`] — 全プロジェクトの一覧の組み立て・絞り込み・並べ替え・件数
 //! - [`project`] — プロジェクト（名前＋フォルダ）と会話の対応の保存
-//! - [`time`]・[`secret`] — 時刻、秘密の文字列
+//! - [`time`]・[`secret`] — 時刻（相対の表示を含む）、秘密の文字列
+//! - [`listing`] — セッション管理の一覧（区分・検索・並べ替え・プロジェクトの見出し）
+//! - [`archive`]・[`edit`] — アーカイブの保存と、割り当て・アーカイブの取り消し
+//! - [`ui_state`] — 画面の配置（列の幅・区画の比・窓）の計算と保存
 //!
-//! 設計の要点は docs/steps/S1-notes.md。
+//! 設計の要点は docs/steps/S1-notes.md と docs/steps/S2-notes.md。
 
 pub mod aggregate;
+pub mod archive;
 pub mod backend;
 pub mod capability;
+pub mod edit;
 pub mod event;
+mod fsutil;
+pub mod listing;
 pub mod model;
 pub mod project;
 pub mod secret;
 pub mod state;
 pub mod time;
+pub mod ui_state;
 
 pub use aggregate::{Overview, RowFilter, SessionRow, SortOrder, StateCounts};
+pub use archive::{ArchiveStore, SessionKey};
 pub use backend::{Backend, BackendError, ChatChannel};
 pub use capability::{Capabilities, Feature, Support};
+pub use edit::{EditJournal, SessionEdit};
 pub use event::BackendEvent;
+pub use listing::{ListFacet, ListItem, ListQuery, ListView};
 pub use model::{Session, SessionId};
 pub use project::{ProjectStore, StoreError};
 pub use secret::SecretString;
