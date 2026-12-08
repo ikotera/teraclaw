@@ -46,7 +46,7 @@ Hermes Agent のような自己改善型のエージェントを、軽く（Rust
 
 - `prompt_injection_mode = "compact"`、`in_conversation = true`、見直しの発火は1ターン3ラウンド
 - 機械的な自動作成は off（名前が長くなる。日本語の依頼では作られない可能性）
-- `read_skill`・`skill_manage` は自動承認（利用者の確認待ち: §6 Q-a）
+- `read_skill`・`skill_manage` は自動承認（利用者が継続を決定: §6.1 Q-a）
 - 変更前の設定は `config.toml.bak-s6`
 
 ### 3.3 実機での確認結果（Sonnet）
