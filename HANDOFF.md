@@ -98,20 +98,27 @@ Hermes Agent のような自己改善型のエージェントを、軽く（Rust
 - Homebrew 版（v0.9.0、設定 `/opt/homebrew/var/zeroclaw/config.toml`）は残っているが使っていない。変更しない
 - ChatGPT（`openai-codex`）の OAuth ログインも保存済み（有効期限 2026-12-13 頃）
 
-## 6. 未決事項（利用者の回答待ち）
+## 6. 未決事項
+
+### 6.1 決定済み（利用者の回答、2026-12-08。すべて yes）
+
+| ID | 論点 | 決定 | 反映状況 |
+|---|---|---|---|
+| Q-a | `read_skill`・`skill_manage` の自動承認を続けるか | 続ける。書き込み先は workspace の `skills/` に限定、変更前の版が `skills/.history/` に残り restore できる | 設定済み（`~/.zeroclaw/config.toml` の `auto_approve`）。追加作業なし |
+| Q-b | スキルの変更を自動で git に commit するか | 自動にする。秘密の検査は pre-commit フックで効かせる | 未実装。gateway 側の次の段階で実装する（`skill_manage` の書き込み後、または見直しの後に `~/.zeroclaw` の git へ commit。`ikotera-home.sh` の検査と整合させる） |
+| Q-c | 持ち出し用の GitHub 非公開リポジトリを作るか | 作る。名前は `ikotera/teraclaw-home`（非公開） | 未作成。`gh repo create ikotera/teraclaw-home --private` → `~/.zeroclaw` に remote を足して push（手順は `../zeroclaw/docs/ikotera/usage.md`）。push 前に `scripts/ikotera-home.sh check` で秘密情報が無いことを確かめる |
+
+### 6.2 未決（利用者の回答待ち）
 
 | ID | 論点 | 推奨 |
 |---|---|---|
-| Q-a | `read_skill`・`skill_manage` の自動承認を続けるか（安全の確認を一段減らす） | 続ける。スキルの書き込み先は workspace の `skills/` に限定、変更前の版が残り restore できるため |
-| Q-b | スキルの変更を自動で git に commit するか（今は手動の `export`） | 自動にする（持ち出しの漏れを防ぐ）。秘密の検査は pre-commit で効く |
-| Q-c | 持ち出し用の GitHub 非公開リポジトリを作るか、名前 | 作る。名前は `teraclaw-home` |
 | Q3（PLAN） | Zed と Hermes の GUI の具体的な不満点 | WISHLIST.md に1行ずつ書き足してもらう。S2 の設計の前に必要 |
 | Q4・Q5（PLAN） | GUI の技術とモバイル・リモートの方式 | S0 の計測で決める |
 
 ## 7. 次にやること
 
 1. WISHLIST.md の末尾に利用者が足した GUI のレイアウトの要望（[layout.svg](layout.svg) の A オーバービュー、B セッション管理、C チャット、D テキストエディタ、E ターミナル、F ファイルツリーと Git、G ステータスバー）を PLAN §7.3 に転記し、§3 の UI 方針と §8.2 のステップ（E ターミナルは現計画では「S6 以降で判断」）に反映する。まだ PLAN には入っていない
-2. §6 の Q-a〜Q-c に回答をもらい、gateway 側に反映する
+2. §6.1 の決定を反映する: `ikotera/teraclaw-home` を作って `~/.zeroclaw` を push（Q-c）、スキルの変更の自動 commit を実装（Q-b）
 3. teraclaw の PLAN.md を ZeroClaw 優先に合わせて見直す（S0 の gateway の計測は ZeroClaw 側が済んだので、GUI の技術の計測と、ZeroClaw gateway の API の記録に絞る）
 4. S0: GPUI・Tauri 2・SwiftUI の最小の画面で、空の窓・1,000 件の一覧・Markdown の流し込み・1 万行の編集を計測。ZeroClaw gateway（REST `/api/*`、WebSocket `/ws/chat`、ペアリング）の実際のメッセージを `docs/s0/zeroclaw/` に記録
 5. gateway 側の残課題（優先度順の案）: スキルの指示文の調整（例の値・日付の混入）、channel・webhook・CLI 対話モードでの見直し、約9分かかった問い合わせの原因、見直しの要約を GUI に届ける、スキルの書式検査
