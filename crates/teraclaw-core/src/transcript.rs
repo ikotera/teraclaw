@@ -157,6 +157,105 @@ impl ApprovalView {
     pub fn is_answerable(&self, now: Timestamp) -> bool {
         self.status_at(now) == ApprovalStatus::Pending
     }
+
+    /// カードに出す内容（全文があれば全文、無ければ要約）。
+    pub fn content(&self) -> ApprovalContent {
+        approval_content(&self.request)
+    }
+}
+
+/// gateway が秘密らしい値の代わりに入れる文字列（ZeroClaw の `summarize_args`・`redact_args`）。
+pub const REDACTED: &str = "[redacted]";
+
+/// 承認カードに出す引数の 1 項目。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArgumentRow {
+    /// 引数の名前（引数がオブジェクトでないときは `None`）。
+    pub key: Option<String>,
+    /// 値の全文（文字列はそのまま、改行も残す。それ以外は整形した JSON）。
+    pub value: String,
+}
+
+/// 承認カードに出す内容。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApprovalContent {
+    /// gateway が送った引数の全文（項目ごと）。
+    Full {
+        rows: Vec<ArgumentRow>,
+        /// gateway の上限を超えて切られた（切られた値は「…」で終わる）。
+        truncated: bool,
+        /// 秘密らしい値が `[redacted]` に伏せられている。
+        redacted: bool,
+    },
+    /// 全文の無い古い gateway: 要約だけ。
+    Summary {
+        text: String,
+        /// 要約が切られた（「…」）か、伏せられた（`[redacted]`）。
+        shortened: bool,
+    },
+}
+
+/// 承認の要求 → カードに出す内容。全文（`arguments`）の有無だけで決める。
+pub fn approval_content(req: &ApprovalRequest) -> ApprovalContent {
+    match &req.arguments {
+        Some(args) => ApprovalContent::Full {
+            rows: argument_rows(args),
+            truncated: req.arguments_truncated,
+            redacted: contains_redacted(args),
+        },
+        None => ApprovalContent::Summary {
+            text: req.summary.clone(),
+            shortened: summary_is_shortened(&req.summary),
+        },
+    }
+}
+
+/// gateway が承認の要求の要約を切った・伏せたか。
+pub fn summary_is_shortened(summary: &str) -> bool {
+    summary.contains('…') || summary.contains(REDACTED)
+}
+
+/// 引数の全文を項目に分ける。代表的な項目（コマンド・パス等）を先に並べる。真偽値の
+/// `approved`（ZeroClaw が承認の前後で入れる印。実行される内容ではない）は出さない。
+pub fn argument_rows(args: &Value) -> Vec<ArgumentRow> {
+    const FIRST: [&str; 4] = ["command", "path", "file_path", "url"];
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        other => serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()),
+    };
+    match args {
+        Value::Null => Vec::new(),
+        Value::Object(map) => {
+            let shown = |k: &str, v: &Value| !(k == "approved" && v.is_boolean());
+            let first = FIRST
+                .iter()
+                .filter_map(|k| map.get_key_value(*k))
+                .filter(|(k, v)| shown(k, v));
+            let rest = map
+                .iter()
+                .filter(|(k, v)| !FIRST.contains(&k.as_str()) && shown(k, v));
+            first
+                .chain(rest)
+                .map(|(k, v)| ArgumentRow {
+                    key: Some(k.clone()),
+                    value: text(v),
+                })
+                .collect()
+        }
+        other => vec![ArgumentRow {
+            key: None,
+            value: text(other),
+        }],
+    }
+}
+
+fn contains_redacted(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s == REDACTED,
+        Value::Array(items) => items.iter().any(contains_redacted),
+        Value::Object(map) => map.values().any(contains_redacted),
+        _ => false,
+    }
 }
 
 /// 画面の1項目の中身。
@@ -796,6 +895,8 @@ mod tests {
             request_id: id.into(),
             tool: tool.into(),
             summary: "approved: false, command: ls | head -3".into(),
+            arguments: None,
+            arguments_truncated: false,
             timeout_secs: Some(120),
         })
     }
@@ -1193,5 +1294,118 @@ mod tests {
             "{\"limit\":2}"
         );
         assert_eq!(tool_summary(&Value::Null), "");
+    }
+
+    fn request(summary: &str, arguments: Option<Value>, truncated: bool) -> ApprovalRequest {
+        ApprovalRequest {
+            request_id: "r".into(),
+            tool: "shell".into(),
+            summary: summary.into(),
+            arguments,
+            arguments_truncated: truncated,
+            timeout_secs: Some(120),
+        }
+    }
+
+    #[test]
+    fn approval_content_shows_the_full_arguments_when_sent() {
+        let command = format!(
+            "{} && echo end-of-command",
+            "printf 'x %s\\n' 1 2 3".repeat(10)
+        );
+        let req = request(
+            "approved: false, command: printf 'x %s\\n' 1 2 3printf…",
+            Some(json!({"approved": false, "command": command, "cwd": "/tmp", "limit": 3})),
+            false,
+        );
+        match approval_content(&req) {
+            ApprovalContent::Full {
+                rows,
+                truncated,
+                redacted,
+            } => {
+                assert!(!truncated);
+                assert!(!redacted);
+                // command が先頭、approved（印）は出さない、それ以外は全部
+                let keys: Vec<_> = rows.iter().map(|r| r.key.clone().unwrap()).collect();
+                assert_eq!(keys, ["command", "cwd", "limit"]);
+                assert_eq!(rows[0].value, command, "切らない");
+                assert!(rows[0].value.ends_with("end-of-command"));
+                assert_eq!(rows[2].value, "3");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn approval_content_flags_truncated_and_redacted_arguments() {
+        let req = request(
+            "api_key: [redacted], content: yyyy…",
+            Some(
+                json!({"api_key": "[redacted]", "content": "yyyy…", "headers": {"Authorization": "[redacted]"}}),
+            ),
+            true,
+        );
+        match approval_content(&req) {
+            ApprovalContent::Full {
+                rows,
+                truncated,
+                redacted,
+            } => {
+                assert!(truncated);
+                assert!(redacted);
+                let headers = rows.iter().find(|r| r.key.as_deref() == Some("headers"));
+                assert!(
+                    headers
+                        .unwrap()
+                        .value
+                        .contains("\"Authorization\": \"[redacted]\"")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn approval_content_falls_back_to_the_summary_on_old_gateways() {
+        let short = request("approved: false, command: date", None, false);
+        assert_eq!(
+            approval_content(&short),
+            ApprovalContent::Summary {
+                text: "approved: false, command: date".into(),
+                shortened: false,
+            }
+        );
+        let cut = request("command: echo aaaaaaaa…", None, false);
+        assert!(matches!(
+            approval_content(&cut),
+            ApprovalContent::Summary {
+                shortened: true,
+                ..
+            }
+        ));
+        let hidden = request("token: [redacted], url: x", None, false);
+        assert!(matches!(
+            approval_content(&hidden),
+            ApprovalContent::Summary {
+                shortened: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn argument_rows_of_non_objects() {
+        assert!(argument_rows(&Value::Null).is_empty());
+        assert_eq!(
+            argument_rows(&json!("ls -la")),
+            [ArgumentRow {
+                key: None,
+                value: "ls -la".into()
+            }]
+        );
+        assert_eq!(argument_rows(&json!([1, 2]))[0].value, "[\n  1,\n  2\n]");
+        // approved が真偽値でなければ引数として出す
+        assert_eq!(argument_rows(&json!({"approved": "yes"})).len(), 1);
     }
 }

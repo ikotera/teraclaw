@@ -32,6 +32,7 @@
 //! - `TERACLAW_UI_CHAT_AUTOSCROLL=秒` : その秒数の後に会話を自動でスクロールして計測する
 //! - `TERACLAW_LOG_FRAMES=1`    : 受け取った出来事の種類（本文なし）を標準エラーに出す
 //! - `TERACLAW_DEMO_STREAM_CPS=300`・`TERACLAW_DEMO_SKIP_APPROVAL=1` : デモの台本の流し込みの速さ・承認を飛ばす
+//! - `TERACLAW_DEMO_SUMMARY_ONLY=1` : デモの承認の要求を古い gateway の形（要約だけ）で出す
 //!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す

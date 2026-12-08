@@ -327,6 +327,8 @@ mod tests {
                 request_id: "r".into(),
                 tool: "shell".into(),
                 summary: "ls".into(),
+                arguments: None,
+                arguments_truncated: false,
                 timeout_secs: None,
             }),
         ]);

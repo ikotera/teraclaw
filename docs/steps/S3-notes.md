@@ -146,3 +146,46 @@ gateway は動いていたので、止めず・再起動せずに `zeroclaw gate
 - 一時ファイルに書いて rename する保存は、一時ファイルの名前をプロセス ID だけにすると、同じプロセスの中で保存が重なったときに失敗する。呼び出しごとの通し番号を足す。
 - WebSocket とコマンドを 1 本のスレッドで待つときは、実行中だけ短い間隔で読み、待機中はコマンドのチャンネルで眠って長い間隔で接続を読むと、待機中の CPU がほぼ 0 になる。
 - 承認の UI を作る前に、gateway が承認の時点で何を送るか（全文か要約か、道具の呼び出しより先か後か）を実物で確かめる。
+
+## S3.1 承認の要求の引数の全文（R-043）
+
+実施日: 2026-12-09。PLAN §5「承認の画面に実行される内容を省略せずに出す」を満たすため、フォーク（ikotera/zeroclaw）の gateway を改修し（ikotera-v0.8.0、フォークの PLAN §8.10）、承認カードで全文を出すようにした。
+
+### gateway 側（フォーク、ikotera-v0.8.0）
+
+- WebSocket の `approval_request` に任意の項目を 2 つ足した。既存の `arguments_summary` はそのまま。
+  - `arguments`: 道具の引数の全文（JSON）。値は切らない。秘密らしいキー（token・secret・password・api_key・auth 等を含む名前）の値は `[redacted]`。要約と違い、入れ子のオブジェクト・配列の中のキーも伏せる。
+  - `arguments_truncated`: 全文が 64 KB（JSON の大きさ）を超えて切られたか。超えたときは長い文字列の値を切って（`…` で終わる）収める。
+- 引数を持たない承認の要求（`raw_arguments` が無い経路）では、前と同じ形（新しい項目なし）。RPC・SSE・各チャンネルの承認は変えていない。
+- 実物の形: `docs/steps/S3/recordings/ws_s31_approval_full.jsonl`（ikotera-v0.8.0）と `ws_s31_approval_summary_only.jsonl`（ikotera-v0.6.0、古い形）。一時の設定フォルダ（`--config-dir`）・別のポート（42699）・`<tool_call>` を返す偽のモデル（OpenAI 互換、Python）で gateway を起動し、同じ依頼を送って取った。承認は deny で答え、コマンドは実行していない。偽の値 `tok-should-not-leak` は `approval_request` では伏せられ、承認後の `tool_call` の `args` には伏せずに出る（gateway の既存の挙動。今回は変えていない）。
+
+### teraclaw 側（コードの変更、版は上げていない）
+
+- `teraclaw-core/src/model.rs`: `ApprovalRequest` に `arguments: Option<Value>`・`arguments_truncated: bool`（`serde(default)`）。
+- `teraclaw-zeroclaw/src/wire.rs`: `approval_request` の `arguments`・`arguments_truncated` を任意で読む（無い・null なら `None`）。機能の問い合わせ（capabilities）は使わず、項目の有無で決める。
+- `teraclaw-core/src/transcript.rs`: カードに出す内容 `ApprovalContent`（`Full { rows, truncated, redacted }`／`Summary { text, shortened }`）と `approval_content`・`argument_rows`・`summary_is_shortened`（画面側から移した）。全文は項目ごとに分け、`command`・`path`・`file_path`・`url` を先に並べる。真偽値の `approved`（ZeroClaw が承認の前後に入れる印で、実行される内容ではない）は出さない。文字列はそのまま（改行も残す）、それ以外は整形した JSON。
+- `teraclaw-app/src/app/chat.rs`: 承認カードの引数の欄（`approval_arguments`）。全文があれば、項目名（小さく）と値（等幅、折り返し、省略なし）を並べ、欄の高さが 320 px を超えたら欄の中でスクロールする。`arguments_truncated` のときは警告「The arguments exceed the gateway's size limit, so it cut them (cut values end with “…”). What runs is longer than shown.」、伏せた値があるときは注記「Values of secret-looking keys are hidden by the gateway ([redacted]).」。全文の無い古い gateway では、今までどおり要約と「The gateway shortened this summary…」の警告。
+- デモ: 承認を求める shell のコマンドを 80 字を超えるもの（150 字）にし、要約は gateway と同じく 80 字で切り、全文も送る。`TERACLAW_DEMO_SUMMARY_ONLY=1` で古い gateway の形（要約だけ）にできる（`app/settings.rs` の一覧に追加）。
+
+### 確認
+
+| 項目 | 結果 |
+|---|---|
+| `cargo test` | 112 件成功（10 個のテスト対象）、失敗 0 |
+| `cargo test -p teraclaw-app` | 17 件成功、失敗 0 |
+| `cargo clippy --all-targets`・`cargo clippy -p teraclaw-app --all-targets` | 警告 0 |
+| `cargo build -p teraclaw-app --release -j 4` | 成功（7 分 22 秒） |
+| 追加したテスト | core: `approval_content_shows_the_full_arguments_when_sent`・`_flags_truncated_and_redacted_arguments`・`_falls_back_to_the_summary_on_old_gateways`・`argument_rows_of_non_objects`。zeroclaw: `tests/approval_full_arguments.rs`（新しい形の記録で全文がカードに出る、古い形の記録で要約と警告、`arguments_truncated`・`null` の扱い）、`ws02_approve_flow` に「S0 の記録には全文が無い」。app: `approval_command_is_longer_than_the_gateway_summary` |
+| 画面（デモ、`scripts/s2_screenshot.py`、`TERACLAW_UI_NEW_CHAT=1 TERACLAW_UI_SEND=… TERACLAW_UI_SCROLL=approval`） | `docs/steps/S3/s3.1-approval-full.png`。コマンドの全文（150 字）が等幅で 5 行に折り返して出て、崩れていない。`approved` は出ていない。`TERACLAW_DEMO_SUMMARY_ONLY=1` では要約（`…` で終わる）と黄色の警告が出ることも撮って確かめた（画像は置いていない） |
+
+### 利用者が gateway を起動し直した後に確かめること
+
+1. `zeroclaw --version` が `zeroclaw 0.9.0 (ikotera-v0.8.0)` であること。gateway を止めて `zeroclaw gateway start` で起動し直す。
+2. teraclaw で「シェルで `echo` を使って 100 字を超える文を出して」のように、承認の要る長いコマンドを頼む。承認カードに `command` の全文が出て、末尾まで読めること。警告「The gateway shortened this summary…」が出ないこと。
+3. 必要なら `TERACLAW_LOG_FRAMES=1` で起動し、`approval_request` が届いていることを確かめる（本文は出ない）。
+
+### 残したこと
+
+- 折り返しは GPUI の行の折り返しに任せており、`-`・`/` の位置で改行されることがある（空白と見分けにくい）。必要なら、等幅の欄だけ文字単位で折り返す。
+- 承認後の `tool_call` の `args` は gateway が伏せずに送る（S3 から同じ）。画面の道具の呼び出しの「Arguments」にはそのまま出る。
+

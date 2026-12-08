@@ -576,6 +576,7 @@ mod tests {
                 stream_cps: 50_000.0,
                 skip_approval: false,
                 step_ms: 1,
+                summary_only: false,
             },
         ))
     }

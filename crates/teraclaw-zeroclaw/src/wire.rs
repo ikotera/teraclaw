@@ -625,6 +625,12 @@ struct FApproval {
     tool: String,
     #[serde(default)]
     arguments_summary: Option<String>,
+    /// 引数の全文（ZeroClaw フォーク ikotera-v0.8.0 以降。秘密らしい値は `[redacted]`）。
+    #[serde(default)]
+    arguments: Option<Value>,
+    /// 全文が gateway の上限で切られたか（`arguments` と一緒に来る）。
+    #[serde(default)]
+    arguments_truncated: Option<bool>,
     #[serde(default)]
     timeout_secs: Option<u64>,
 }
@@ -728,6 +734,8 @@ pub fn decode_value(raw: Value) -> BackendEvent {
                 request_id: f.request_id,
                 tool: f.tool,
                 summary: f.arguments_summary.unwrap_or_default(),
+                arguments: f.arguments,
+                arguments_truncated: f.arguments_truncated.unwrap_or(false),
                 timeout_secs: f.timeout_secs,
             })
         }),

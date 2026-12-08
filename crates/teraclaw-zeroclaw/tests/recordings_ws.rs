@@ -131,6 +131,9 @@ fn ws02_approve_flow() {
     assert_eq!(approval.tool, "shell");
     assert_eq!(approval.summary, "approved: false, command: ls | head -3");
     assert_eq!(approval.timeout_secs, Some(120));
+    // S0 の gateway（ZeroClaw 0.9.0）は引数の全文を送らない（古い形）
+    assert_eq!(approval.arguments, None);
+    assert!(!approval.arguments_truncated);
     assert!(events.iter().any(|e| matches!(
         e,
         BackendEvent::ApprovalAnswered { request_id, decision: ApprovalDecision::Approve }

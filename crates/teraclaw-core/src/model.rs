@@ -167,6 +167,13 @@ pub struct ApprovalRequest {
     pub tool: String,
     /// 実行される内容の要約（gateway が秘密を伏せた文字列。ZeroClaw は `arguments_summary`）。
     pub summary: String,
+    /// 引数の全文（gateway が送れば）。値を切らない（秘密らしいキーの値は gateway が `[redacted]` にする）。
+    /// ZeroClaw フォーク ikotera-v0.8.0 以降の `arguments`。古い gateway では `None`。
+    #[serde(default)]
+    pub arguments: Option<serde_json::Value>,
+    /// 全文が gateway の上限（64 KB）を超えて切られたか（`arguments_truncated`）。
+    #[serde(default)]
+    pub arguments_truncated: bool,
     /// 未回答のまま自動で拒否されるまでの秒数（gateway が出せば）。
     pub timeout_secs: Option<u64>,
 }

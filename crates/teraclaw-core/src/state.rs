@@ -236,6 +236,8 @@ mod tests {
             request_id: id.into(),
             tool: "shell".into(),
             summary: "command: date".into(),
+            arguments: None,
+            arguments_truncated: false,
             timeout_secs: Some(120),
         })
     }

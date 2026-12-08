@@ -24,6 +24,9 @@ pub struct DemoOptions {
     pub skip_approval: bool,
     /// 道具の呼び出しの間の間隔（ミリ秒）。
     pub step_ms: u64,
+    /// 承認の要求を古い gateway の形（要約だけ、引数の全文なし）で出す。
+    /// `TERACLAW_DEMO_SUMMARY_ONLY=1`。
+    pub summary_only: bool,
 }
 
 impl Default for DemoOptions {
@@ -32,6 +35,7 @@ impl Default for DemoOptions {
             stream_cps: 300.0,
             skip_approval: false,
             step_ms: 600,
+            summary_only: false,
         }
     }
 }
@@ -47,6 +51,7 @@ impl DemoOptions {
             o.stream_cps = cps;
         }
         o.skip_approval = std::env::var("TERACLAW_DEMO_SKIP_APPROVAL").is_ok_and(|v| v == "1");
+        o.summary_only = std::env::var("TERACLAW_DEMO_SUMMARY_ONLY").is_ok_and(|v| v == "1");
         o
     }
 }
@@ -84,7 +89,19 @@ pub struct DemoChat {
     running: Arc<Mutex<HashSet<SessionId>>>,
 }
 
-const SHELL_COMMAND: &str = "cargo test -p teraclaw-core --quiet";
+/// 承認を求める shell のコマンド。80 字を超える（gateway の要約では切られる）。
+const SHELL_COMMAND: &str = "cargo test -p teraclaw-core --quiet -- --test-threads=1 transcript:: 2>&1 | tee /tmp/teraclaw-core-test.log && grep -c 'test result: ok' /tmp/teraclaw-core-test.log";
+
+/// ZeroClaw の要約と同じく、値を 80 字で切って「…」を付ける（`summarize_args`）。
+fn gateway_summary_value(s: &str) -> String {
+    let mut chars = s.chars();
+    let head: String = chars.by_ref().take(80).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
 
 impl DemoChat {
     pub fn new(
@@ -140,7 +157,14 @@ impl DemoChat {
             BackendEvent::ApprovalRequested(ApprovalRequest {
                 request_id: request_id.clone(),
                 tool: "shell".into(),
-                summary: format!("approved: false, command: {SHELL_COMMAND}"),
+                summary: format!(
+                    "approved: false, command: {}",
+                    gateway_summary_value(SHELL_COMMAND)
+                ),
+                // 新しい gateway（ZeroClaw フォーク ikotera-v0.8.0 以降）は引数の全文も送る
+                arguments: (!self.opts.summary_only)
+                    .then(|| json!({"approved": false, "command": SHELL_COMMAND})),
+                arguments_truncated: false,
                 timeout_secs: Some(120),
             }),
         ));
@@ -493,6 +517,16 @@ mod tests {
                 .iter()
                 .any(|it| matches!(&it.body, ItemBody::Tool(x) if x.output.is_some()))
         );
+    }
+
+    #[test]
+    fn approval_command_is_longer_than_the_gateway_summary() {
+        use super::{SHELL_COMMAND, gateway_summary_value};
+        assert!(SHELL_COMMAND.chars().count() > 80);
+        let cut = gateway_summary_value(SHELL_COMMAND);
+        assert!(cut.ends_with('…'));
+        assert_eq!(cut.chars().count(), 81);
+        assert_eq!(gateway_summary_value("date"), "date");
     }
 
     #[test]

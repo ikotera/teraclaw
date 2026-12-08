@@ -28,8 +28,8 @@ use teraclaw_core::model::{ApprovalDecision, SessionId};
 use teraclaw_core::project::Project;
 use teraclaw_core::state::SessionState;
 use teraclaw_core::transcript::{
-    ApprovalStatus, ApprovalView, Change, Item, ItemBody, ToolCallView, ToolStatus, Transcript,
-    one_line,
+    ApprovalContent, ApprovalStatus, ApprovalView, Change, Item, ItemBody, ToolCallView,
+    ToolStatus, Transcript, one_line,
 };
 use teraclaw_core::ui_state::SavedTab;
 use teraclaw_core::{Backend, LiveState, Timestamp};
@@ -1533,7 +1533,9 @@ impl ChatPanel {
                             ApprovalStatus::Approved | ApprovalStatus::AlwaysAllowed => {
                                 SessionState::Completed
                             }
-                            ApprovalStatus::Denied | ApprovalStatus::TimedOut => SessionState::Error,
+                            ApprovalStatus::Denied | ApprovalStatus::TimedOut => {
+                                SessionState::Error
+                            }
                             ApprovalStatus::Cancelled => SessionState::Aborted,
                         },
                         13.0,
@@ -1566,32 +1568,7 @@ impl ChatPanel {
                     .text_color(t.muted_foreground)
                     .child("The agent wants to run this tool with:"),
             )
-            .child(
-                div()
-                    .w_full()
-                    .p_1p5()
-                    .rounded_sm()
-                    .bg(t.muted)
-                    .font_family(t.mono_font_family.clone())
-                    .text_size(px(TEXT_SMALL + 1.0))
-                    .child(if req.summary.is_empty() {
-                        "(no arguments)".to_owned()
-                    } else {
-                        req.summary.clone()
-                    }),
-            )
-            // ZeroClaw は承認の要求に引数の要約だけを送り、80 字を超える値を「…」で切る（秘密らしい値は
-            // [redacted] にする）。全文はこの時点では届かないので、切られていることをはっきり示す
-            .when(summary_is_shortened(&req.summary), |d| {
-                d.child(
-                    div()
-                        .text_size(px(TEXT_SMALL))
-                        .text_color(t.warning)
-                        .child(
-                            "The gateway shortened this summary (long values end with “…”). The full arguments are not sent before approval.",
-                        ),
-                )
-            });
+            .child(approval_arguments(item.id, &a.content(), &t));
         if pending {
             let rid = req.request_id.clone();
             let (r1, r2, r3) = (rid.clone(), rid.clone(), rid);
@@ -1732,9 +1709,100 @@ fn centered(msg: &str, t: &gpui_kit::component::theme::Theme) -> Div {
         .child(msg.to_owned())
 }
 
-/// gateway が承認の要求の要約を切った・伏せたか。
-fn summary_is_shortened(summary: &str) -> bool {
-    summary.contains('…') || summary.contains("[redacted]")
+/// 承認カードの引数の欄の最大の高さ（超えたら欄の中でスクロールする）。
+const APPROVAL_ARGS_MAX_H: f32 = 320.0;
+
+/// 承認カードの引数の欄。全文があれば項目ごとに全文を等幅で折り返して出し、無ければ（古い
+/// gateway）要約と「切られている」警告を出す。
+fn approval_arguments(
+    id: u64,
+    content: &ApprovalContent,
+    t: &gpui_kit::component::theme::Theme,
+) -> Div {
+    let mono = t.mono_font_family.clone();
+    let block = |text: String| {
+        div()
+            .w_full()
+            .min_w_0()
+            .whitespace_normal()
+            .font_family(mono.clone())
+            .text_size(px(TEXT_SMALL + 1.0))
+            .text_color(t.foreground)
+            .child(text)
+    };
+    let note = |text: &'static str, warn: bool| {
+        div()
+            .text_size(px(TEXT_SMALL))
+            .text_color(if warn { t.warning } else { t.muted_foreground })
+            .child(text)
+    };
+    let mut col = v_flex().w_full().gap_1();
+    match content {
+        ApprovalContent::Full {
+            rows,
+            truncated,
+            redacted,
+        } => {
+            let mut body = v_flex().w_full().gap_1p5();
+            if rows.is_empty() {
+                body = body.child(block("(no arguments)".to_owned()));
+            }
+            for row in rows {
+                let mut entry = v_flex().w_full().gap_0p5();
+                if let Some(k) = &row.key {
+                    entry = entry.child(
+                        div()
+                            .font_family(mono.clone())
+                            .text_size(px(TEXT_SMALL))
+                            .text_color(t.muted_foreground)
+                            .child(k.clone()),
+                    );
+                }
+                body = body.child(entry.child(block(row.value.clone())));
+            }
+            col = col.child(
+                div()
+                    .id(("approval-args", id))
+                    .w_full()
+                    .max_h(px(APPROVAL_ARGS_MAX_H))
+                    .overflow_y_scroll()
+                    .p_1p5()
+                    .rounded_sm()
+                    .bg(t.muted)
+                    .child(body),
+            );
+            if *truncated {
+                col = col.child(note(
+                    "The arguments exceed the gateway's size limit, so it cut them (cut values end with “…”). What runs is longer than shown.",
+                    true,
+                ));
+            }
+            if *redacted {
+                col = col.child(note(
+                    "Values of secret-looking keys are hidden by the gateway ([redacted]).",
+                    false,
+                ));
+            }
+        }
+        ApprovalContent::Summary { text, shortened } => {
+            col = col.child(div().w_full().p_1p5().rounded_sm().bg(t.muted).child(block(
+                if text.is_empty() {
+                    "(no arguments)".to_owned()
+                } else {
+                    text.clone()
+                },
+            )));
+            // 古い ZeroClaw は承認の要求に引数の要約だけを送り、80 字を超える値を「…」で切る（秘密らしい
+            // 値は [redacted] にする）。全文はこの時点では届かないので、切られていることをはっきり示す
+            if *shortened {
+                col = col.child(note(
+                    "The gateway shortened this summary (long values end with “…”). The full arguments are not sent before approval.",
+                    true,
+                ));
+            }
+        }
+    }
+    col
 }
 
 fn elapsed(secs: i64) -> String {
@@ -1838,14 +1906,7 @@ impl Render for ChatPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{elapsed, summary_is_shortened, truncate_output};
-
-    #[test]
-    fn shortened_summaries_are_detected() {
-        assert!(!summary_is_shortened("approved: false, command: date"));
-        assert!(summary_is_shortened("command: echo aaaaaaaa…"));
-        assert!(summary_is_shortened("token: [redacted], url: x"));
-    }
+    use super::{elapsed, truncate_output};
 
     #[test]
     fn elapsed_labels() {

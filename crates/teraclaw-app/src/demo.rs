@@ -190,6 +190,8 @@ impl DemoBackend {
                         request_id: format!("req-{n}"),
                         tool: "shell".into(),
                         summary: "cargo test".into(),
+                        arguments: None,
+                        arguments_truncated: false,
                         timeout_secs: Some(120),
                     }),
                 ],
