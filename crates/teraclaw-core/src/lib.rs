@@ -1,5 +1,35 @@
-//! teraclaw のコア（GUI・OS 非依存）。S0 では版の定数だけを置く。
-//! データモデル・バックエンドの窓口は S1 で設計する（PLAN.md §8.2）。
+//! teraclaw のコア（GUI・OS・ネットワーク非依存）。
+//!
+//! - [`model`] — 会話・発言・スキル・定期実行・設定・枠のデータモデル
+//! - [`event`] — 会話の出来事（流し込み・道具・承認・完了・エラー・取り消し）
+//! - [`capability`] — 機能の問い合わせ（gateway に無い機能は「未対応」）
+//! - [`backend`] — gateway に依存しない共通の窓口（`Backend`・`ChatChannel` の trait）
+//! - [`state`] — 出来事の列から会話の状態を決める状態機械
+//! - [`aggregate`] — 全プロジェクトの一覧の組み立て・絞り込み・並べ替え・件数
+//! - [`project`] — プロジェクト（名前＋フォルダ）と会話の対応の保存
+//! - [`time`]・[`secret`] — 時刻、秘密の文字列
+//!
+//! 設計の要点は docs/steps/S1-notes.md。
+
+pub mod aggregate;
+pub mod backend;
+pub mod capability;
+pub mod event;
+pub mod model;
+pub mod project;
+pub mod secret;
+pub mod state;
+pub mod time;
+
+pub use aggregate::{Overview, RowFilter, SessionRow, SortOrder, StateCounts};
+pub use backend::{Backend, BackendError, ChatChannel};
+pub use capability::{Capabilities, Feature, Support};
+pub use event::BackendEvent;
+pub use model::{Session, SessionId};
+pub use project::{ProjectStore, StoreError};
+pub use secret::SecretString;
+pub use state::{LiveState, SessionState};
+pub use time::Timestamp;
 
 /// ワークスペースの版（Cargo.toml の `[workspace.package] version`）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

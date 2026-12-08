@@ -1,0 +1,19 @@
+[package]
+name = "teraclaw-zeroclaw"
+description = "teraclaw のバックエンド: ZeroClaw gateway（REST・WebSocket）のアダプター"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+teraclaw-core = { path = "../teraclaw-core" }
+serde.workspace = true
+serde_json.workspace = true
+# HTTP: 同期（ブロッキング）で非同期ランタイムを持ち込まない。127.0.0.1 の平文の HTTP だけなので TLS・gzip を外す
+ureq = { version = "3.5", default-features = false }
+# WebSocket: 同期。平文の ws:// だけ（TLS の機能は入れない）
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[lints]
+workspace = true

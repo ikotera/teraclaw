@@ -1,0 +1,20 @@
+[package]
+name = "teraclaw-cli"
+description = "teraclaw の CLI: 全プロジェクトの会話と状態の一覧、プロジェクトの管理"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "teraclaw-cli"
+path = "src/main.rs"
+
+[dependencies]
+teraclaw-core = { path = "../teraclaw-core" }
+teraclaw-zeroclaw = { path = "../teraclaw-zeroclaw" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

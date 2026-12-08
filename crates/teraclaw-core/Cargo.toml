@@ -1,12 +1,16 @@
 [package]
 name = "teraclaw-core"
-description = "teraclaw のコア（GUI・OS 非依存）"
+description = "teraclaw のコア（GUI・OS・ネットワーク非依存）: データモデル、バックエンドの窓口、状態の集計、プロジェクトの対応"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+# ネットワークにも非同期ランタイムにも依存させない（docs/steps/S1-notes.md）
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

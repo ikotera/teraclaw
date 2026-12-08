@@ -1,16 +1,30 @@
 # teraclaw の Cargo ワークスペース（dotfiles/shared-references/dev/stack-selection.md の決まりごと）
 [workspace]
 resolver = "2"
-members = ["crates/teraclaw-core", "crates/teraclaw-app"]
+members = [
+    "crates/teraclaw-core",
+    "crates/teraclaw-zeroclaw",
+    "crates/teraclaw-cli",
+    "crates/teraclaw-app",
+]
 # GUI を含まないクレートだけを既定のビルド・テスト対象にする（cargo test を速く保つ）
-default-members = ["crates/teraclaw-core"]
+default-members = [
+    "crates/teraclaw-core",
+    "crates/teraclaw-zeroclaw",
+    "crates/teraclaw-cli",
+]
 
 [workspace.package]
 # 版の唯一の正本。scripts/bump_version.sh で上げる（versioning.md）
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
 
 [workspace.lints.rust]
 # OS の API を呼ぶモジュールだけ #![allow(unsafe_code)] とし、理由を書く
