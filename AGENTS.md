@@ -1,4 +1,4 @@
-# agentdeck
+# teraclaw
 
 AI エージェント（Claude Code・Codex・Gemini）向けの入口。詳細はすべて PLAN.md にある。
 
@@ -24,7 +24,7 @@ AI エージェント（Claude Code・Codex・Gemini）向けの入口。詳細�
 ```bash
 cargo test                      # コア・CLI の単体テスト（GUI を含まない既定のビルド対象）
 cargo clippy --all-targets
-cargo build -p agentdeck-app      # GUI のビルド
+cargo build -p teraclaw-app      # GUI のビルド
 scripts/bump_version.sh minor   # 版を上げて commit・タグ
 scripts/bundle.sh --install     # .app を作って /Applications に入れる（macOS アプリの場合）
 ```
