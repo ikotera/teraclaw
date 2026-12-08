@@ -19,7 +19,7 @@ pub const PROJECTS_FILE: &str = "projects.json";
 /// ファイルの形式の版。
 pub const FORMAT_VERSION: u32 = 1;
 /// 対応の無い会話の表示名。
-pub const UNASSIGNED_LABEL: &str = "未分類";
+pub const UNASSIGNED_LABEL: &str = "Unassigned";
 
 /// プロジェクト。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,27 +61,27 @@ impl Default for ProjectFile {
 /// 保存・読み込み・検証のエラー。
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("設定フォルダが決まらない（{CONFIG_DIR_ENV} も HOME も無い）")]
+    #[error("Cannot determine the config folder (neither {CONFIG_DIR_ENV} nor HOME is set)")]
     NoConfigDir,
-    #[error("{path} を読み書きできない: {source}")]
+    #[error("Cannot read or write {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{path} が壊れている（{reason}）。直すか別の名前に退避してから、もう一度実行する")]
+    #[error("{path} is corrupted ({reason}). Fix it or move it aside, then run again")]
     Corrupt { path: PathBuf, reason: String },
     #[error(
-        "{path} の形式の版 {found} は、この版の teraclaw では読めない（対応は {FORMAT_VERSION} まで）"
+        "Format version {found} of {path} is not supported by this version of teraclaw (up to {FORMAT_VERSION})"
     )]
     UnsupportedVersion { path: PathBuf, found: u32 },
-    #[error("プロジェクトの名前が空")]
+    #[error("The project name is empty")]
     EmptyName,
-    #[error("プロジェクト「{0}」は既にある")]
+    #[error("Project “{0}” already exists")]
     DuplicateName(String),
-    #[error("プロジェクト「{0}」が無い")]
+    #[error("Project “{0}” does not exist")]
     UnknownProject(String),
-    #[error("フォルダは絶対パスで指定する: {0}")]
+    #[error("The folder must be an absolute path: {0}")]
     RelativeFolder(PathBuf),
 }
 
@@ -133,7 +133,7 @@ impl ProjectStore {
             Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                 return Err(StoreError::Corrupt {
                     path,
-                    reason: "UTF-8 ではない".into(),
+                    reason: "not UTF-8".into(),
                 });
             }
             Err(source) => return Err(StoreError::Io { path, source }),
@@ -154,7 +154,7 @@ impl ProjectStore {
             .and_then(serde_json::Value::as_u64)
             .ok_or_else(|| StoreError::Corrupt {
                 path: path.to_path_buf(),
-                reason: "version が無い".into(),
+                reason: "missing version".into(),
             })?;
         let version = u32::try_from(version).unwrap_or(u32::MAX);
         if version > FORMAT_VERSION {

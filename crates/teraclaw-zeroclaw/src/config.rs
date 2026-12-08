@@ -27,7 +27,7 @@ impl std::fmt::Debug for ZeroClawConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ZeroClawConfig")
             .field("base_url", &self.base_url)
-            .field("token", &"<伏せた>")
+            .field("token", &"<redacted>")
             .field("agent", &self.agent)
             .finish()
     }
@@ -43,22 +43,22 @@ impl ZeroClawConfig {
         let base_url = base_url.trim().trim_end_matches('/').to_owned();
         let rest = base_url.strip_prefix("http://").ok_or_else(|| {
             BackendError::Config(format!(
-                "{URL_ENV} は http://host:port の形で指定する（https は未対応）: {base_url}"
+                "{URL_ENV} must be in the form http://host:port (https is not supported): {base_url}"
             ))
         })?;
         if rest.is_empty() || rest.contains('/') || rest.contains('@') {
             return Err(BackendError::Config(format!(
-                "{URL_ENV} は http://host:port の形で指定する（パス・利用者名は付けない）: {base_url}"
+                "{URL_ENV} must be in the form http://host:port (no path or user name): {base_url}"
             )));
         }
         if token.is_empty() {
             return Err(BackendError::Config(format!(
-                "ベアラートークンが空。{TOKEN_ENV} にペアリングで得たトークンを入れる"
+                "The bearer token is empty. Set {TOKEN_ENV} to the token obtained by pairing"
             )));
         }
         let agent = agent.into();
         if agent.trim().is_empty() {
-            return Err(BackendError::Config("エージェントの別名が空".into()));
+            return Err(BackendError::Config("The agent alias is empty".into()));
         }
         Ok(Self {
             base_url,
@@ -82,7 +82,7 @@ impl ZeroClawConfig {
             .filter(|t| !t.is_empty())
             .ok_or_else(|| {
                 BackendError::Config(format!(
-                    "{TOKEN_ENV} が無い。ZeroClaw とペアリングして得たベアラートークンを入れる（docs/s0/zeroclaw/notes.md §1）"
+                    "{TOKEN_ENV} is not set. Set it to the bearer token obtained by pairing with ZeroClaw（docs/s0/zeroclaw/notes.md §1）"
                 ))
             })?;
         let agent = lookup(AGENT_ENV)

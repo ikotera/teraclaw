@@ -163,7 +163,7 @@ impl DemoBackend {
                 ],
                 3 => vec![BackendEvent::Error {
                     code: Some("DEMO".into()),
-                    message: "デモのエラー".into(),
+                    message: "Demo error".into(),
                 }],
                 4 => vec![BackendEvent::Completed {
                     full_response: None,
@@ -216,14 +216,14 @@ impl Backend for DemoBackend {
         if self.quota {
             caps.supported(Feature::QuotaRemaining)
         } else {
-            caps.unsupported(Feature::QuotaRemaining, "デモ（TERACLAW_DEMO_QUOTA=0）")
+            caps.unsupported(Feature::QuotaRemaining, "Demo (TERACLAW_DEMO_QUOTA=0)")
         }
     }
 
     fn info(&self) -> Result<BackendInfo, BackendError> {
         Ok(BackendInfo {
             kind: DEMO_KIND.into(),
-            endpoint: "（デモ。接続しない）".into(),
+            endpoint: "(demo; not connected)".into(),
             version: Some(teraclaw_core::VERSION.into()),
             version_tested: true,
             agents: vec!["main".into()],
@@ -247,12 +247,12 @@ impl Backend for DemoBackend {
         Ok(QuotaReport {
             windows: vec![
                 QuotaWindow {
-                    name: "5時間".into(),
+                    name: "5 hours".into(),
                     used_fraction: Some(0.42),
                     resets_at: None,
                 },
                 QuotaWindow {
-                    name: "週".into(),
+                    name: "Week".into(),
                     used_fraction: Some(0.18),
                     resets_at: None,
                 },
@@ -283,7 +283,7 @@ mod tests {
         let store = d.project_store(Path::new("/nonexistent-teraclaw-demo"));
         let rows = build_rows(sessions, Some(&running), &d.live_states(), &store);
         for s in SessionState::ALL {
-            assert!(rows.iter().any(|r| r.state == s), "{s:?} が無い");
+            assert!(rows.iter().any(|r| r.state == s), "{s:?} is missing");
         }
         let v = build_list(&rows, &[], &ListQuery::default());
         assert_eq!(v.facet_counts.all, 3_030);

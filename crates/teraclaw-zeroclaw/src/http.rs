@@ -115,7 +115,7 @@ fn map_ureq_error(e: ureq::Error) -> BackendError {
         ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => {
             BackendError::Connection(e.to_string())
         }
-        ureq::Error::Timeout(_) => BackendError::Connection(format!("時間切れ（{e}）")),
+        ureq::Error::Timeout(_) => BackendError::Connection(format!("Timed out ({e})")),
         other => BackendError::Protocol(other.to_string()),
     }
 }

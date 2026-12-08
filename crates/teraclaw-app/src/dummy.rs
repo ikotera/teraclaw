@@ -44,10 +44,10 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Status::Running => "動作中",
-            Status::Waiting => "承認待ち",
-            Status::Error => "エラー",
-            Status::Done => "完了",
+            Status::Running => "Running",
+            Status::Waiting => "Needs Approval",
+            Status::Error => "Error",
+            Status::Done => "Done",
         }
     }
 }
@@ -116,11 +116,11 @@ pub fn conversations(n: usize) -> Vec<Conversation> {
             };
             let minutes = i * 7 + rng.below(7);
             let time = if minutes < 60 {
-                format!("{minutes} 分前")
+                format!("{minutes}m ago")
             } else if minutes < 60 * 24 {
-                format!("{} 時間前", minutes / 60)
+                format!("{}h ago", minutes / 60)
             } else {
-                format!("{} 日前", minutes / (60 * 24))
+                format!("{}d ago", minutes / (60 * 24))
             };
             Conversation {
                 title: format!("#{:04} {}", i + 1, rng.pick(TOPICS)),

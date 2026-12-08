@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(by_id("c").state, SessionState::Running);
         assert_eq!(by_id("d").state, SessionState::Error);
         assert_eq!(by_id("a").project.as_deref(), Some("beta"));
-        assert_eq!(by_id("d").project_label(), "未分類");
+        assert_eq!(by_id("d").project_label(), "Unassigned");
 
         let ov = summarize(&rows, false);
         assert_eq!(ov.total.total, 4);
@@ -361,7 +361,7 @@ mod tests {
         );
         assert_eq!(ov.total.attention(), 3);
         assert_eq!(ov.by_project.get("beta").map(|c| c.total), Some(2));
-        assert_eq!(ov.by_project.get("未分類").map(|c| c.error), Some(1));
+        assert_eq!(ov.by_project.get("Unassigned").map(|c| c.error), Some(1));
         assert_eq!(summarize(&rows, true).total.total, 5);
     }
 

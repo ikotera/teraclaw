@@ -138,19 +138,19 @@ impl Timestamp {
     ///
     /// たった今（1 分未満・未来）／N 分前／N 時間前／昨日／N 日前（30 日未満）／
     /// N か月前（1 年未満、30 日を 1 か月とみなす）／N 年前（365 日を 1 年とみなす）。
-    pub fn relative_ja(self, now: Timestamp) -> String {
+    pub fn relative(self, now: Timestamp) -> String {
         let secs = now.unix_micros.saturating_sub(self.unix_micros) / 1_000_000;
         const MIN: i64 = 60;
         const HOUR: i64 = 60 * MIN;
         const DAY: i64 = 24 * HOUR;
         match secs {
-            s if s < MIN => "たった今".into(),
-            s if s < HOUR => format!("{}分前", s / MIN),
-            s if s < DAY => format!("{}時間前", s / HOUR),
-            s if s < 2 * DAY => "昨日".into(),
-            s if s < 30 * DAY => format!("{}日前", s / DAY),
-            s if s < 365 * DAY => format!("{}か月前", s / (30 * DAY)),
-            s => format!("{}年前", s / (365 * DAY)),
+            s if s < MIN => "just now".into(),
+            s if s < HOUR => format!("{}m ago", s / MIN),
+            s if s < DAY => format!("{}h ago", s / HOUR),
+            s if s < 2 * DAY => "yesterday".into(),
+            s if s < 30 * DAY => format!("{}d ago", s / DAY),
+            s if s < 365 * DAY => format!("{}mo ago", s / (30 * DAY)),
+            s => format!("{}y ago", s / (365 * DAY)),
         }
     }
 
@@ -191,7 +191,7 @@ impl<'de> Deserialize<'de> for Timestamp {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let s = String::deserialize(deserializer)?;
         Self::parse_rfc3339(&s)
-            .ok_or_else(|| serde::de::Error::custom(format!("RFC 3339 の時刻ではない: {s}")))
+            .ok_or_else(|| serde::de::Error::custom(format!("not an RFC 3339 timestamp: {s}")))
     }
 }
 
@@ -313,21 +313,21 @@ mod tests {
         let now = Timestamp::from_unix_micros(1_800_000_000_000_000);
         let ago = |secs: i64| Timestamp::from_unix_micros(now.unix_micros() - secs * 1_000_000);
         let cases: [(i64, &str); 12] = [
-            (-30, "たった今"),
-            (0, "たった今"),
-            (59, "たった今"),
-            (60, "1分前"),
-            (3_599, "59分前"),
-            (3_600, "1時間前"),
-            (86_399, "23時間前"),
-            (86_400, "昨日"),
-            (2 * 86_400, "2日前"),
-            (29 * 86_400, "29日前"),
-            (95 * 86_400, "3か月前"),
-            (800 * 86_400, "2年前"),
+            (-30, "just now"),
+            (0, "just now"),
+            (59, "just now"),
+            (60, "1m ago"),
+            (3_599, "59m ago"),
+            (3_600, "1h ago"),
+            (86_399, "23h ago"),
+            (86_400, "yesterday"),
+            (2 * 86_400, "2d ago"),
+            (29 * 86_400, "29d ago"),
+            (95 * 86_400, "3mo ago"),
+            (800 * 86_400, "2y ago"),
         ];
         for (secs, want) in cases {
-            assert_eq!(ago(secs).relative_ja(now), want, "{secs} 秒前");
+            assert_eq!(ago(secs).relative(now), want, "{secs} 秒前");
         }
         assert_eq!(ago(10).relative_refresh_secs(now), 60);
         assert_eq!(ago(7_200).relative_refresh_secs(now), 3600);

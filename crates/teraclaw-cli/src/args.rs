@@ -6,23 +6,23 @@ use teraclaw_core::SessionState;
 use teraclaw_core::SortOrder;
 
 pub const USAGE: &str = "\
-使い方:
-  teraclaw-cli sessions [--project <名前>] [--sort updated|project] [--state <状態>[,<状態>...]] [--all] [--json]
-      全プロジェクトの会話と状態の一覧。--project 未分類 で対応の無い会話だけ。
-      --all で発言 0 件の空の会話も出す。状態: running, awaiting_approval, error, completed, aborted, idle
+Usage:
+  teraclaw-cli sessions [--project <name>] [--sort updated|project] [--state <state>[,<state>...]] [--all] [--json]
+      List sessions and their states across all projects. --project Unassigned shows only sessions with no project.
+      --all also shows empty sessions (0 messages). States: running, awaiting_approval, error, completed, aborted, idle
   teraclaw-cli projects list [--json]
-  teraclaw-cli projects add <名前> <フォルダ>
-  teraclaw-cli projects assign <session_id> <名前>
+  teraclaw-cli projects add <name> <folder>
+  teraclaw-cli projects assign <session_id> <name>
   teraclaw-cli projects unassign <session_id>
   teraclaw-cli status [--json]
-      gateway の版・機能・件数
+      Gateway version, capabilities, and counts
   teraclaw-cli --version | --help
 
-環境変数:
-  TERACLAW_ZEROCLAW_URL    gateway の接続先（既定 http://127.0.0.1:42617）
-  TERACLAW_ZEROCLAW_TOKEN  ペアリングで得たベアラートークン（保存しない）
-  TERACLAW_ZEROCLAW_AGENT  エージェントの別名（既定 main）
-  TERACLAW_CONFIG_DIR      設定フォルダ（既定 ~/.config/teraclaw）。projects.json を置く";
+Environment variables:
+  TERACLAW_ZEROCLAW_URL    Gateway URL (default http://127.0.0.1:42617)
+  TERACLAW_ZEROCLAW_TOKEN  Bearer token obtained by pairing (never stored)
+  TERACLAW_ZEROCLAW_AGENT  Agent alias (default main)
+  TERACLAW_CONFIG_DIR      Config folder (default ~/.config/teraclaw). Holds projects.json";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -77,13 +77,13 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
         "status" => {
             let (flags, positional) = split_flags(&rest, &[])?;
             if let Some(p) = positional.first() {
-                return err(format!("status に余分な引数: {p}"));
+                return err(format!("status: unexpected argument: {p}"));
             }
             Ok(Command::Status {
                 json: flags.has("--json"),
             })
         }
-        other => err(format!("知らないコマンド: {other}")),
+        other => err(format!("Unknown command: {other}")),
     }
 }
 
@@ -137,7 +137,7 @@ fn split_flags<'a>(
                 Some(v) => v,
                 None => {
                     let Some(v) = args.get(i) else {
-                        return err(format!("{name} に値が要る"));
+                        return err(format!("{name} requires a value"));
                     };
                     i += 1;
                     (*v).to_owned()
@@ -147,7 +147,7 @@ fn split_flags<'a>(
         } else if SWITCHES.contains(&name) && inline.is_none() {
             items.push((name.to_owned(), None));
         } else {
-            return err(format!("知らないオプション: {a}"));
+            return err(format!("Unknown option: {a}"));
         }
     }
     Ok((Flags { items }, positional))
@@ -156,24 +156,24 @@ fn split_flags<'a>(
 fn parse_sessions(args: &[&str]) -> Result<Command, UsageError> {
     let (flags, positional) = split_flags(args, &["--project", "--sort", "--state"])?;
     if let Some(p) = positional.first() {
-        return err(format!("sessions に余分な引数: {p}"));
+        return err(format!("sessions: unexpected argument: {p}"));
     }
     let sort = match flags.value("--sort") {
         None => SortOrder::Updated,
         Some(s) => SortOrder::parse(s)
-            .ok_or_else(|| UsageError(format!("--sort は updated か project: {s}")))?,
+            .ok_or_else(|| UsageError(format!("--sort must be updated or project: {s}")))?,
     };
     let mut states = Vec::new();
     if let Some(list) = flags.value("--state") {
         for s in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             states.push(
-                SessionState::parse(s).ok_or_else(|| UsageError(format!("知らない状態: {s}")))?,
+                SessionState::parse(s).ok_or_else(|| UsageError(format!("Unknown state: {s}")))?,
             );
         }
     }
     let project = flags.value("--project").map(str::to_owned);
     if project.as_deref().is_some_and(|p| p.trim().is_empty()) {
-        return err("--project の名前が空");
+        return err("--project name is empty");
     }
     Ok(Command::Sessions {
         project,
@@ -193,17 +193,17 @@ fn parse_projects(args: &[&str]) -> Result<Command, UsageError> {
             name: (*name).to_owned(),
             folder: PathBuf::from(folder),
         }),
-        ["add", ..] => err("projects add <名前> <フォルダ>"),
+        ["add", ..] => err("projects add <name> <folder>"),
         ["assign", session_id, project] => Ok(Command::ProjectsAssign {
             session_id: (*session_id).to_owned(),
             project: (*project).to_owned(),
         }),
-        ["assign", ..] => err("projects assign <session_id> <名前>"),
+        ["assign", ..] => err("projects assign <session_id> <name>"),
         ["unassign", session_id] => Ok(Command::ProjectsUnassign {
             session_id: (*session_id).to_owned(),
         }),
         ["unassign", ..] => err("projects unassign <session_id>"),
-        [other, ..] => err(format!("projects の知らない操作: {other}")),
+        [other, ..] => err(format!("projects: unknown operation: {other}")),
     }
 }
 

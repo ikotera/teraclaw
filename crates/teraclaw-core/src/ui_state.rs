@@ -365,7 +365,7 @@ impl UiState {
                 (
                     UiState::default(),
                     Some(format!(
-                        "{e}（{} に写して既定の配置で始めた）",
+                        "{e} (copied to {} and started with the default layout)",
                         bad.display()
                     )),
                 )

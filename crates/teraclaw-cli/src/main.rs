@@ -81,11 +81,11 @@ fn run(cmd: Command, out: &mut String) -> Result<(), Failure> {
             match prev {
                 Some(p) if p != project => line(
                     out,
-                    format!("会話 {session_id} を「{p}」から「{project}」へ移した"),
+                    format!("Moved session {session_id} from “{p}” to “{project}”"),
                 ),
                 _ => line(
                     out,
-                    format!("会話 {session_id} を「{project}」に割り当てた"),
+                    format!("Assigned session {session_id} to “{project}”"),
                 ),
             }
         }
@@ -95,10 +95,10 @@ fn run(cmd: Command, out: &mut String) -> Result<(), Failure> {
                 store.save()?;
                 line(
                     out,
-                    format!("会話 {session_id} を{UNASSIGNED_LABEL}に戻した"),
+                    format!("Returned session {session_id} to {UNASSIGNED_LABEL}"),
                 );
             } else {
-                line(out, format!("会話 {session_id} は割り当てられていない"));
+                line(out, format!("Session {session_id} is not assigned"));
             }
         }
         Command::Status { json } => status(out, json)?,
@@ -116,18 +116,18 @@ fn open_store_for_read() -> ProjectStore {
     let dir = match config_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("注意: {e}。プロジェクトの対応なしで続ける");
+            eprintln!("Warning: {e}. Continuing without project assignments");
             return ProjectStore::empty(Path::new("."));
         }
     };
     match ProjectStore::open(&dir) {
         Ok(s) => s,
         Err(e @ (StoreError::Corrupt { .. } | StoreError::UnsupportedVersion { .. })) => {
-            eprintln!("注意: {e}。いまは全部の会話を{UNASSIGNED_LABEL}として表示する");
+            eprintln!("Warning: {e}. Showing every session as {UNASSIGNED_LABEL} for now");
             ProjectStore::empty(&dir)
         }
         Err(e) => {
-            eprintln!("注意: {e}。プロジェクトの対応なしで続ける");
+            eprintln!("Warning: {e}. Continuing without project assignments");
             ProjectStore::empty(&dir)
         }
     }
@@ -156,7 +156,7 @@ fn sessions(
         Some(p) if p == UNASSIGNED_LABEL => Some(ProjectFilter::Unassigned),
         Some(p) => {
             return Err(Failure(format!(
-                "プロジェクト「{p}」が無い（teraclaw-cli projects list で確かめる）"
+                "Project “{p}” does not exist (check with teraclaw-cli projects list)"
             )));
         }
     };
@@ -182,7 +182,7 @@ fn sessions(
         return Ok(());
     }
     if rows.is_empty() {
-        line(out, "会話は無い");
+        line(out, "No sessions");
     } else {
         line(out, render::sessions_table(&rows));
     }
@@ -191,7 +191,7 @@ fn sessions(
     if !b.capabilities().has(Feature::ApprovalState) {
         line(
             out,
-            "※ 承認待ち・エラーは、gateway が外から問い合わせる手段を持たないため、この一覧では数えられない（画面の接続中だけ分かる）",
+            "Note: Needs Approval and Error cannot be counted in this list because the gateway offers no way to query them from outside (they are only known while the app has a live connection)",
         );
     }
     Ok(())
@@ -223,7 +223,7 @@ fn projects_list(out: &mut String, json: bool) -> Result<(), Failure> {
         line(
             out,
             format!(
-                "プロジェクトは無い（{}）。teraclaw-cli projects add <名前> <フォルダ> で足す",
+                "No projects ({}). Add one with teraclaw-cli projects add <name> <folder>",
                 store.path().display()
             ),
         );
@@ -236,9 +236,9 @@ fn projects_list(out: &mut String, json: bool) -> Result<(), Failure> {
 fn projects_add(out: &mut String, name: &str, folder: &Path) -> Result<(), Failure> {
     let folder = folder
         .canonicalize()
-        .map_err(|e| Failure(format!("フォルダ {} を使えない: {e}", folder.display())))?;
+        .map_err(|e| Failure(format!("Cannot use folder {}: {e}", folder.display())))?;
     if !folder.is_dir() {
-        return Err(Failure(format!("フォルダではない: {}", folder.display())));
+        return Err(Failure(format!("Not a folder: {}", folder.display())));
     }
     let mut store = open_store_for_write()?;
     store.add_project(name, &folder)?;
@@ -246,7 +246,7 @@ fn projects_add(out: &mut String, name: &str, folder: &Path) -> Result<(), Failu
     line(
         out,
         format!(
-            "プロジェクト「{}」を足した（{}）",
+            "Added project “{}” ({})",
             name.trim(),
             folder.display()
         ),
@@ -282,26 +282,26 @@ fn status(out: &mut String, json: bool) -> Result<(), Failure> {
     line(
         out,
         format!(
-            "gateway: {} {}（{}）{}",
+            "gateway: {} {} ({}){}",
             info.kind,
-            info.version.as_deref().unwrap_or("版は不明"),
+            info.version.as_deref().unwrap_or("unknown version"),
             info.endpoint,
             info.health
                 .as_deref()
-                .map(|h| format!(" 状態 {h}"))
+                .map(|h| format!(" status {h}"))
                 .unwrap_or_default()
         ),
     );
     if !info.version_tested {
         line(
             out,
-            "注意: この gateway の版は対応表（記録で確かめた版）に無い。一覧・状態が正しく出ないことがある",
+            "Warning: this gateway version is not in the supported-version table (versions verified against recordings). Lists and states may be wrong",
         );
     }
     if let Some(up) = info.uptime_seconds {
-        line(out, format!("稼働時間: {up} 秒"));
+        line(out, format!("Uptime: {up} s"));
     }
-    line(out, format!("エージェント: {}", info.agents.join(", ")));
+    line(out, format!("Agents: {}", info.agents.join(", ")));
     line(out, "");
     line(out, render::counts_line(&overview));
     if !overview.by_project.is_empty() {

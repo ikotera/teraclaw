@@ -72,7 +72,7 @@ pub fn sessions_table(rows: &[SessionRow]) -> String {
         .iter()
         .map(|r| {
             vec![
-                format!("{} {}", r.state.symbol(), r.state.label_ja()),
+                format!("{} {}", r.state.symbol(), r.state.label()),
                 r.project_label().to_owned(),
                 r.session
                     .updated_at
@@ -86,34 +86,34 @@ pub fn sessions_table(rows: &[SessionRow]) -> String {
         .collect();
     table(
         &[
-            "状態",
-            "プロジェクト",
-            "更新 (UTC)",
-            "発言",
-            "エージェント",
-            "会話",
+            "State",
+            "Project",
+            "Updated (UTC)",
+            "Msgs",
+            "Agent",
+            "Session",
         ],
         &body,
     )
 }
 
-/// 件数の1行（例「動作中 1 / 承認待ち 0 / エラー 0（全 5 件、空の会話 3 件を除く）」）。
+/// 件数の1行（例 “Running 1 / Needs Approval 0 / Error 0 (5 total, excluding 3 empty)”）。
 pub fn counts_line(ov: &Overview) -> String {
     let c = &ov.total;
     let mut s = format!(
-        "{} {} / {} {} / {} {}（全 {} 件",
-        SessionState::Running.label_ja(),
+        "{} {} / {} {} / {} {} ({} total",
+        SessionState::Running.label(),
         c.running,
-        SessionState::AwaitingApproval.label_ja(),
+        SessionState::AwaitingApproval.label(),
         c.awaiting_approval,
-        SessionState::Error.label_ja(),
+        SessionState::Error.label(),
         c.error,
         c.total
     );
     if ov.hidden_empty > 0 {
-        s.push_str(&format!("、空の会話 {} 件を除く", ov.hidden_empty));
+        s.push_str(&format!(", excluding {} empty", ov.hidden_empty));
     }
-    s.push('）');
+    s.push(')');
     s
 }
 
@@ -133,7 +133,7 @@ pub fn projects_overview(ov: &Overview) -> String {
         })
         .collect();
     table(
-        &["プロジェクト", "動作中", "承認待ち", "エラー", "全件"],
+        &["Project", "Running", "Needs Approval", "Error", "Total"],
         &body,
     )
 }
@@ -151,7 +151,7 @@ pub fn projects_table(projects: &[Project], counts: &[usize]) -> String {
             ]
         })
         .collect();
-    table(&["名前", "会話", "フォルダ"], &body)
+    table(&["Name", "Sessions", "Folder"], &body)
 }
 
 /// 機能の一覧（対応・一部・未対応と、その注記）。
@@ -160,13 +160,13 @@ pub fn capabilities_table(caps: &Capabilities) -> String {
         .iter_all()
         .map(|(f, s)| {
             vec![
-                f.label_ja().to_owned(),
-                s.label_ja().to_owned(),
+                f.label().to_owned(),
+                s.label().to_owned(),
                 s.note().unwrap_or("").to_owned(),
             ]
         })
         .collect();
-    table(&["機能", "対応", "備考"], &body)
+    table(&["Feature", "Support", "Notes"], &body)
 }
 
 #[cfg(test)]

@@ -111,7 +111,7 @@ impl Workspace {
         let tile = |facet: ListFacet, state: SessionState, n: usize, cx: &mut Context<Self>| {
             let active = self.query.facet == facet;
             div()
-                .id(SharedString::from(format!("tile-{}", facet.label_ja())))
+                .id(SharedString::from(format!("tile-{}", facet.label())))
                 .flex_1()
                 .min_w_0()
                 .px_2()
@@ -152,7 +152,7 @@ impl Workspace {
                         .text_size(px(TEXT_SMALL))
                         .text_color(t.muted_foreground)
                         .truncate()
-                        .child(facet.label_ja()),
+                        .child(facet.short_label()),
                 )
         };
         let tiles = h_flex()
@@ -183,20 +183,20 @@ impl Workspace {
             None => (Conn::Connecting, None),
         };
         let gateway_text: SharedString = match (&conn, &info) {
-            (Conn::Demo, _) => "デモ（gateway に接続していない）".into(),
+            (Conn::Demo, _) => "Demo (no gateway)".into(),
             (Conn::Connected, Some(i)) => format!(
                 "{} {}{}",
                 kind_label(&i.kind),
-                i.version.clone().unwrap_or_else(|| "版不明".into()),
+                i.version.clone().unwrap_or_else(|| "unknown version".into()),
                 if i.version_tested {
                     ""
                 } else {
-                    "（未確認の版）"
+                    " (unverified version)"
                 }
             )
             .into(),
-            (Conn::Connected, None) => "接続済み".into(),
-            (c, _) => c.label_ja().into(),
+            (Conn::Connected, None) => "Connected".into(),
+            (c, _) => c.label().into(),
         };
         let gateway = h_flex()
             .gap_1()
@@ -227,7 +227,7 @@ impl Workspace {
                     .items_center()
                     .text_size(px(TEXT_SMALL))
                     .text_color(t.muted_foreground)
-                    .child(div().flex_none().child("枠"));
+                    .child(div().flex_none().child("Quota"));
                 for w in report.windows.into_iter().take(3) {
                     let frac = w.used_fraction.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
                     let color = if frac >= 0.9 {
@@ -255,8 +255,8 @@ impl Workspace {
                 }
                 line.into_any_element()
             }
-            Some(Err(e)) => small_line("枠", "取得できない", Some(e), &t).into_any_element(),
-            _ => small_line("枠の残量", "未対応", None, &t).into_any_element(),
+            Some(Err(e)) => small_line("Quota", "Unavailable", Some(e), &t).into_any_element(),
+            _ => small_line("Quota", "Not supported", None, &t).into_any_element(),
         };
 
         v_flex()
@@ -283,7 +283,7 @@ impl Workspace {
             .items_center()
             .min_w_0()
             .child(conn_dot(&conn, cx))
-            .child(div().flex_none().child(conn.label_ja()));
+            .child(div().flex_none().child(conn.label()));
         if let Some(n) = &self.notice {
             left = left.child(
                 div()
@@ -293,7 +293,7 @@ impl Workspace {
                     .text_color(t.foreground)
                     .child(n.clone()),
             );
-        } else if let Some(d) = conn.detail_ja().filter(|_| !conn.is_ok()) {
+        } else if let Some(d) = conn.detail().filter(|_| !conn.is_ok()) {
             left = left.child(div().ml_2().min_w_0().truncate().child(d));
         }
         let selected = self.selected_row().map(|r| {
@@ -306,10 +306,10 @@ impl Workspace {
             Some((project, title)) => h_flex()
                 .gap_1()
                 .min_w_0()
-                .child(div().flex_none().child("プロジェクト:"))
+                .child(div().flex_none().child("Project:"))
                 .child(div().flex_none().text_color(t.foreground).child(project))
                 .child(div().min_w_0().truncate().child(format!("— {title}"))),
-            None => h_flex().child("会話を選んでいない"),
+            None => h_flex().child("No session selected"),
         };
         h_flex()
             .h(px(STATUS_H))

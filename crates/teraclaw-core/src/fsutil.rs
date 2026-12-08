@@ -53,7 +53,7 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<String>, StoreError> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(StoreError::Corrupt {
             path: path.to_path_buf(),
-            reason: "UTF-8 ではない".into(),
+            reason: "not UTF-8".into(),
         }),
         Err(source) => Err(StoreError::Io {
             path: path.to_path_buf(),
@@ -77,7 +77,7 @@ pub(crate) fn parse_versioned<T: serde::de::DeserializeOwned>(
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| StoreError::Corrupt {
             path: path.to_path_buf(),
-            reason: "version が無い".into(),
+            reason: "missing version".into(),
         })?;
     let version = u32::try_from(version).unwrap_or(u32::MAX);
     if version > max_version {

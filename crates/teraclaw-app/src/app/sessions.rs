@@ -34,7 +34,7 @@ impl Workspace {
                     .text_size(px(TEXT_SMALL + 1.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.muted_foreground)
-                    .child("オーバービュー"),
+                    .child("Overview"),
             )
             .child(
                 div()
@@ -60,8 +60,8 @@ impl Workspace {
     pub(super) fn render_sessions(&self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().clone();
         let sort_label = match self.query.sort {
-            SortOrder::Updated => "更新順",
-            SortOrder::Project => "プロジェクト順",
+            SortOrder::Updated => "Updated",
+            SortOrder::Project => "Project",
         };
         let sort_button = h_flex()
             .id("sort-toggle")
@@ -103,7 +103,7 @@ impl Workspace {
             let n = self.view.facet_counts.get(facet);
             chips = chips.child(
                 div()
-                    .id(SharedString::from(format!("facet-{}", facet.label_ja())))
+                    .id(SharedString::from(format!("facet-{}", facet.label())))
                     .px_1()
                     .py_0p5()
                     .rounded_md()
@@ -119,9 +119,9 @@ impl Workspace {
                     }))
                     // 件数は A に出すので、ここではアーカイブの数だけ添える
                     .child(if facet == ListFacet::Archived && n > 0 {
-                        format!("{} {}", facet.label_ja(), n)
+                        format!("{} {}", facet.short_label(), n)
                     } else {
-                        facet.label_ja().to_owned()
+                        facet.short_label().to_owned()
                     }),
             );
         }
@@ -147,13 +147,13 @@ impl Workspace {
         let body: AnyElement = if self.view.items.is_empty() {
             let conn_ok = self.snapshot.as_ref().is_some_and(|s| s.conn.is_ok());
             let msg = match &self.snapshot {
-                None => "読み込み中…".to_owned(),
+                None => "Loading…".to_owned(),
                 Some(s) if !conn_ok && s.sessions.is_empty() => match &s.conn {
-                    Conn::NoToken => "トークン未設定のため、会話を読めない".into(),
-                    c => format!("gateway に接続していない（{}）", c.label_ja()),
+                    Conn::NoToken => "Cannot load sessions: token not set".into(),
+                    c => format!("Not connected ({})", c.label()),
                 },
-                _ if !self.query.text.trim().is_empty() => "検索に一致する会話は無い".into(),
-                _ => format!("「{}」の会話は無い", self.query.facet.label_ja()),
+                _ if !self.query.text.trim().is_empty() => "No sessions match your search".into(),
+                _ => format!("No sessions in “{}”", self.query.facet.label()),
             };
             div()
                 .flex_1()
@@ -190,11 +190,11 @@ impl Workspace {
             .text_size(px(TEXT_SMALL))
             .text_color(t.muted_foreground)
             .child(format!(
-                "{} 件{}",
+                "{} sessions{}",
                 self.view.row_count,
                 if self.view.overview.hidden_empty > 0 && self.query.facet != ListFacet::Archived {
                     format!(
-                        "（空の会話 {} 件は非表示）",
+                        " ({} empty hidden)",
                         self.view.overview.hidden_empty
                     )
                 } else {
@@ -247,7 +247,7 @@ impl Workspace {
                         div()
                             .text_size(px(TEXT_SMALL))
                             .text_color(t.muted_foreground)
-                            .child(format!("{count} 件")),
+                            .child(format!("{count} sessions")),
                     )
                     .into_any_element();
             }
@@ -262,7 +262,7 @@ impl Workspace {
             .session
             .updated_at
             .or(row.session.created_at)
-            .map(|ts| ts.relative_ja(self.now))
+            .map(|ts| ts.relative(self.now))
             .unwrap_or_default();
         let title = short_title(&row.session);
         let untitled = row
@@ -337,12 +337,12 @@ impl Workspace {
                             .child(row.project_label().to_owned()),
                     )
                     .when(archived && self.query.facet != ListFacet::Archived, |d| {
-                        d.child(div().flex_none().child("アーカイブ"))
+                        d.child(div().flex_none().child("Archived"))
                     })
                     .child(
                         div()
                             .flex_none()
-                            .child(format!("{} 件", row.session.message_count)),
+                            .child(format!("{} msgs", row.session.message_count)),
                     ),
             )
             .into_any_element()

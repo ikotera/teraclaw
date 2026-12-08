@@ -92,7 +92,7 @@ impl ZeroClawChat {
             .to_socket_addrs()
             .map_err(|e| BackendError::Connection(e.to_string()))?
             .next()
-            .ok_or_else(|| BackendError::Connection("接続先の名前を解決できない".into()))?;
+            .ok_or_else(|| BackendError::Connection("Could not resolve the host name".into()))?;
         let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
             .map_err(|e| BackendError::Connection(e.to_string()))?;
         stream
@@ -103,9 +103,9 @@ impl ZeroClawChat {
         let mut req = url
             .as_str()
             .into_client_request()
-            .map_err(|e| BackendError::Config(format!("WebSocket の接続先が正しくない: {e}")))?;
+            .map_err(|e| BackendError::Config(format!("Invalid WebSocket URL: {e}")))?;
         let auth = HeaderValue::from_str(&config.bearer_header())
-            .map_err(|_| BackendError::Config("トークンに使えない文字がある".into()))?;
+            .map_err(|_| BackendError::Config("The token contains characters that cannot be used in a header".into()))?;
         req.headers_mut().insert("Authorization", auth);
         req.headers_mut().insert(
             "Sec-WebSocket-Protocol",
@@ -114,7 +114,7 @@ impl ZeroClawChat {
         let (socket, _resp) = tungstenite::client(req, stream).map_err(|e| match e {
             tungstenite::HandshakeError::Failure(e) => map_ws_error(e),
             tungstenite::HandshakeError::Interrupted(_) => {
-                BackendError::Connection("WebSocket のハンドシェイクが時間切れ".into())
+                BackendError::Connection("WebSocket handshake timed out".into())
             }
         })?;
         let mut chat = Self {

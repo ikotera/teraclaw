@@ -21,16 +21,16 @@ pub enum SessionEdit {
 
 impl SessionEdit {
     /// 画面に出す短い説明（「取り消す」の文言に使う）。
-    pub fn label_ja(&self) -> String {
+    pub fn label(&self) -> String {
         match self {
-            SessionEdit::Archive { archived: true, .. } => "アーカイブ".into(),
+            SessionEdit::Archive { archived: true, .. } => "Archive".into(),
             SessionEdit::Archive {
                 archived: false, ..
-            } => "アーカイブから戻す".into(),
+            } => "Unarchive".into(),
             SessionEdit::Assign {
                 project: Some(p), ..
-            } => format!("「{p}」への割り当て"),
-            SessionEdit::Assign { project: None, .. } => "未分類に戻す".into(),
+            } => format!("Assign to “{p}”"),
+            SessionEdit::Assign { project: None, .. } => "Unassign".into(),
         }
     }
 }
@@ -127,7 +127,7 @@ impl EditJournal {
 
     /// 直前の変更の説明（取り消せるものが無ければ `None`）。
     pub fn last_label(&self) -> Option<String> {
-        self.undo.last().map(|(e, _)| e.label_ja())
+        self.undo.last().map(|(e, _)| e.label())
     }
 
     pub fn can_undo(&self) -> bool {
@@ -195,7 +195,7 @@ mod tests {
             })
         );
         assert!(a.is_archived(&k));
-        assert_eq!(j.last_label().as_deref(), Some("アーカイブ"));
+        assert_eq!(j.last_label().as_deref(), Some("Archive"));
         // 同じ操作は記録しない
         let again = j
             .apply(
@@ -242,7 +242,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(p.project_of("zeroclaw", "s2"), Some("beta"));
-        assert_eq!(j.last_label().as_deref(), Some("「beta」への割り当て"));
+        assert_eq!(j.last_label().as_deref(), Some("Assign to “beta”"));
         j.undo(&mut p, &mut a).unwrap();
         assert_eq!(p.project_of("zeroclaw", "s2"), Some("アルファ"));
         j.undo(&mut p, &mut a).unwrap();

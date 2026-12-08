@@ -52,7 +52,7 @@ fn error_message(body: &str) -> String {
 pub fn interpret_response(status: u16, body: &str) -> Result<Value, BackendError> {
     match status {
         200..=299 => serde_json::from_str(body)
-            .map_err(|e| BackendError::Protocol(format!("JSON ではない応答: {e}"))),
+            .map_err(|e| BackendError::Protocol(format!("Response is not JSON: {e}"))),
         401 | 403 => Err(BackendError::Unauthorized),
         404 => Err(BackendError::NotFound(error_message(body))),
         _ => Err(BackendError::Http {
@@ -75,7 +75,7 @@ fn parse_items<T: DeserializeOwned>(
         Some(Value::Array(items)) => items,
         Some(Value::Null) | None => return Ok((Vec::new(), 0)),
         Some(_) => {
-            return Err(BackendError::Protocol(format!("`{key}` が配列ではない")));
+            return Err(BackendError::Protocol(format!("`{key}` is not an array")));
         }
     };
     let mut out = Vec::with_capacity(items.len());
@@ -209,7 +209,7 @@ pub fn parse_abort(value: &Value) -> Result<AbortOutcome, BackendError> {
         Some("aborted") => Ok(AbortOutcome::Aborted),
         Some("no_active_response") => Ok(AbortOutcome::NothingRunning),
         other => Err(BackendError::Protocol(format!(
-            "取り消しの応答が未知: {other:?}"
+            "Unknown abort response: {other:?}"
         ))),
     }
 }

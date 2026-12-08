@@ -87,7 +87,7 @@ impl Stores {
             }
         };
         for w in &warnings {
-            eprintln!("teraclaw: {w}（この起動では保存しない）");
+            eprintln!("teraclaw: {w}(not saved for this run)");
         }
         Self {
             dir,
@@ -200,7 +200,7 @@ impl Workspace {
         };
         let initial_text = query.text.clone();
         let search = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("検索");
+            let mut s = InputState::new(window, cx).placeholder("Search");
             if !initial_text.is_empty() {
                 s.set_value(initial_text, window, cx);
             }
@@ -322,7 +322,7 @@ impl Workspace {
         let notice = stores
             .warnings
             .first()
-            .map(|w| SharedString::from(format!("設定を読めない: {w}")));
+            .map(|w| SharedString::from(format!("Cannot read settings: {w}")));
 
         Self {
             initial_select: settings.select,
@@ -486,17 +486,17 @@ impl Workspace {
     }
 
     fn apply_edit(&mut self, edit: SessionEdit, cx: &mut Context<Self>) {
-        let label = edit.label_ja();
+        let label = edit.label();
         let result = self
             .journal
             .apply(edit, &mut self.stores.projects, &mut self.stores.archive);
         match result {
             Ok(Some(touched)) => {
                 self.after_edit(touched, cx);
-                self.set_notice(format!("{label}をした（⌘Z で取り消す）"), cx);
+                self.set_notice(format!("{label} done (⌘Z to undo)"), cx);
             }
             Ok(None) => {}
-            Err(e) => self.set_notice(format!("{label}に失敗した: {e}"), cx),
+            Err(e) => self.set_notice(format!("{label} failed: {e}"), cx),
         }
     }
 
@@ -528,7 +528,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.set_notice(format!("保存に失敗した: {e}"), cx)
+                    this.set_notice(format!("Save failed: {e}"), cx)
                 });
             }
         })
@@ -555,7 +555,7 @@ impl Workspace {
         };
         self.ui.sort = self.query.sort;
         if let Err(e) = self.ui.save(&dir) {
-            eprintln!("teraclaw: 画面の状態を保存できない: {e}");
+            eprintln!("teraclaw: cannot save window state: {e}");
         }
     }
 
@@ -572,7 +572,7 @@ impl Workspace {
 
     fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         let _ = self.commands.send(Command::Refresh);
-        self.set_notice("更新している…".into(), cx);
+        self.set_notice("Refreshing…".into(), cx);
     }
 
     fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
@@ -640,10 +640,10 @@ impl Workspace {
         {
             Ok(Some((edit, touched))) => {
                 self.after_edit(touched, cx);
-                self.set_notice(format!("{}を取り消した", edit.label_ja()), cx);
+                self.set_notice(format!("Undid {}", edit.label()), cx);
             }
-            Ok(None) => self.set_notice("取り消せる操作が無い".into(), cx),
-            Err(e) => self.set_notice(format!("取り消しに失敗した: {e}"), cx),
+            Ok(None) => self.set_notice("Nothing to undo".into(), cx),
+            Err(e) => self.set_notice(format!("Undo failed: {e}"), cx),
         }
     }
 
@@ -686,7 +686,7 @@ impl Workspace {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(key.session_id.clone()));
-        self.set_notice(format!("ID をコピーした: {}", key.session_id), cx);
+        self.set_notice(format!("Copied ID: {}", key.session_id), cx);
     }
 
     fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
@@ -708,7 +708,7 @@ impl Workspace {
             alert
                 .title(format!("teraclaw v{}", teraclaw_core::VERSION))
                 .description(
-                    "AI エージェントの gateway（ZeroClaw のフォーク）を操作するデッキ。\nRust（GPUI＋GPUI Kit）製。",
+                    "A deck for operating AI agent gateways (a ZeroClaw fork).\nBuilt with Rust (GPUI and GPUI Kit).",
                 )
         });
     }
@@ -736,7 +736,7 @@ impl Workspace {
         let projects = self.stores.projects.projects();
         if projects.is_empty() {
             assign = assign.menu_with_disabled(
-                "プロジェクトがない（teraclaw-cli projects add で追加）",
+                "No projects (add one with teraclaw-cli projects add)",
                 true,
                 Box::new(Refresh),
             );
@@ -752,22 +752,22 @@ impl Workspace {
             );
         }
         assign = assign.separator().menu_with_disabled(
-            "未分類に戻す",
+            "Unassign",
             current.is_none(),
             Box::new(Unassign),
         );
         let menu = NativeMenu::new()
-            .submenu("プロジェクトへ割り当て", assign)
+            .submenu("Assign to Project", assign)
             .menu(
                 if archived {
-                    "アーカイブから戻す"
+                    "Unarchive"
                 } else {
-                    "アーカイブ"
+                    "Archive"
                 },
                 Box::new(ToggleArchive),
             )
             .separator()
-            .menu("ID をコピー", Box::new(CopySessionId));
+            .menu("Copy ID", Box::new(CopySessionId));
         menu.show(at, window, cx);
     }
 
@@ -1026,8 +1026,8 @@ impl Render for Workspace {
             .w(px(r.chat))
             .flex_none()
             .h_full()
-            .child(tab_bar(&["チャット"], cx))
-            .child(placeholder("C チャット", "会話を開く画面は S3 で実装", cx));
+            .child(tab_bar(&["Chat"], cx))
+            .child(placeholder("Chat", "Coming in a later version", cx));
         let editor_col = v_flex()
             .flex_1()
             .min_w_0()
@@ -1036,22 +1036,22 @@ impl Render for Workspace {
                 v_flex()
                     .h(px(r.editor_h))
                     .flex_none()
-                    .child(tab_bar(&["エディタ"], cx))
-                    .child(placeholder("D テキストエディタ", "S4 で実装", cx)),
+                    .child(tab_bar(&["Editor"], cx))
+                    .child(placeholder("Editor", "Coming in a later version", cx)),
             )
             .child(self.h_splitter(Boundary::EditorTerminal, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(placeholder("E ターミナル", "S4 で実装", cx)),
+                    .child(placeholder("Terminal", "Coming in a later version", cx)),
             );
         let right = v_flex()
             .w(px(r.right))
             .flex_none()
             .h_full()
-            .child(tab_bar(&["ファイル", "Git", "＋"], cx))
-            .child(placeholder("F ファイルツリーと Git", "S4 で実装", cx));
+            .child(tab_bar(&["Files", "Git", "+"], cx))
+            .child(placeholder("Files and Git", "Coming in a later version", cx));
 
         let columns = h_flex()
             .flex_1()

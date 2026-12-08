@@ -35,27 +35,27 @@ pub enum Conn {
 
 impl Conn {
     /// 短い表示。
-    pub fn label_ja(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
-            Conn::Connecting => "接続中…",
-            Conn::Connected => "接続済み",
-            Conn::Demo => "デモ",
-            Conn::Offline(_) => "未接続",
-            Conn::AuthFailed => "認証の失敗",
-            Conn::NoToken => "トークン未設定",
-            Conn::ConfigError(_) => "設定の誤り",
+            Conn::Connecting => "Connecting…",
+            Conn::Connected => "Connected",
+            Conn::Demo => "Demo",
+            Conn::Offline(_) => "Disconnected",
+            Conn::AuthFailed => "Authentication Failed",
+            Conn::NoToken => "Token Not Set",
+            Conn::ConfigError(_) => "Configuration Error",
         }
     }
 
     /// 詳しい説明（ツールチップ・A に出す。秘密は含まない）。
-    pub fn detail_ja(&self) -> Option<String> {
+    pub fn detail(&self) -> Option<String> {
         match self {
             Conn::Offline(reason) | Conn::ConfigError(reason) => Some(reason.clone()),
             Conn::AuthFailed => {
-                Some("TERACLAW_ZEROCLAW_TOKEN のトークンが無効。ペアリングし直して入れ直す".into())
+                Some("The token in TERACLAW_ZEROCLAW_TOKEN is invalid. Pair again and set the new token".into())
             }
             Conn::NoToken => Some(
-                "環境変数 TERACLAW_ZEROCLAW_TOKEN にペアリングで得たトークンを入れて起動する"
+                "Set the environment variable TERACLAW_ZEROCLAW_TOKEN to the token obtained by pairing, then launch"
                     .into(),
             ),
             _ => None,
@@ -278,7 +278,7 @@ pub fn start(source: Source) -> Worker {
             }
         });
     if let Err(e) = spawned {
-        eprintln!("teraclaw: 取得のスレッドを始められない: {e}");
+        eprintln!("teraclaw: could not start the fetch thread: {e}");
     }
     Worker {
         commands: cmd_tx,

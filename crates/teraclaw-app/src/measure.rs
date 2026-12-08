@@ -246,7 +246,7 @@ impl Bench {
             render_started: Rc::new(Cell::new(None)),
             work_ms: Rc::new(RefCell::new(Vec::new())),
             phase: Phase::Waiting,
-            status: "待機中".into(),
+            status: "Idle".into(),
             chunks: 0,
             chars_pushed: 0,
             last_progress_secs: 0,
@@ -264,14 +264,14 @@ impl Bench {
         ));
         match self.body {
             Body::List { .. } | Body::Editor { .. } => {
-                self.status = "自動スクロール中".into();
+                self.status = "Auto-scrolling".into();
                 if self.cfg.next_frame_driver {
                     let this = cx.entity().downgrade();
                     window.on_next_frame(move |window, cx| frame_tick(this, window, cx));
                 }
             }
             Body::Stream { .. } => {
-                self.status = "流し込み中".into();
+                self.status = "Streaming".into();
                 let interval = Duration::from_millis(self.cfg.chunk_ms);
                 if self.cfg.thread_ticker {
                     let (tx, rx) = smol::channel::bounded::<()>(64);
@@ -377,7 +377,7 @@ impl Bench {
                 self.chunks
             ));
             self.phase = Phase::Done;
-            self.status = "流し込み完了".into();
+            self.status = "Streaming done".into();
             cx.notify();
         }
         !done
@@ -415,7 +415,7 @@ impl Bench {
                 self.cfg.mode.name()
             ));
             self.phase = Phase::Done;
-            self.status = "自動スクロール完了".into();
+            self.status = "Auto-scroll done".into();
             if notify {
                 cx.notify();
             }
@@ -520,7 +520,7 @@ impl Render for Bench {
                 .justify_center()
                 .text_color(muted)
                 .child(format!(
-                    "teraclaw v{}（S0: 空の窓）",
+                    "teraclaw v{}(S0: empty window)",
                     teraclaw_core::VERSION
                 ))
                 .into_any_element(),
@@ -620,7 +620,7 @@ impl Render for Bench {
                     .border_color(border)
                     .text_xs()
                     .text_color(muted)
-                    .child(format!("モード: {}", self.cfg.mode.name()))
+                    .child(format!("Mode: {}", self.cfg.mode.name()))
                     .child(self.status.clone())
                     .child(div().flex_1())
                     .child(format!("v{}", teraclaw_core::VERSION)),

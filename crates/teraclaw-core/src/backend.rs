@@ -18,21 +18,21 @@ use crate::model::{
 /// 窓口のエラー。秘密（トークン）を文言に含めない。
 #[derive(Debug, thiserror::Error)]
 pub enum BackendError {
-    #[error("この gateway は「{}」に対応していない", .0.label_ja())]
+    #[error("This gateway does not support “{}”", .0.label())]
     Unsupported(Feature),
-    #[error("認証に失敗した（トークンが無いか無効）")]
+    #[error("Authentication failed (the token is missing or invalid)")]
     Unauthorized,
-    #[error("見つからない: {0}")]
+    #[error("Not found: {0}")]
     NotFound(String),
-    #[error("gateway に接続できない: {0}")]
+    #[error("Cannot connect to the gateway: {0}")]
     Connection(String),
-    #[error("gateway がエラーを返した（HTTP {status}）: {message}")]
+    #[error("The gateway returned an error (HTTP {status}): {message}")]
     Http { status: u16, message: String },
-    #[error("gateway の応答を解釈できない: {0}")]
+    #[error("Cannot parse the gateway response: {0}")]
     Protocol(String),
-    #[error("会話の接続が閉じた")]
+    #[error("The session connection was closed")]
     Closed,
-    #[error("設定が足りない・正しくない: {0}")]
+    #[error("Missing or invalid configuration: {0}")]
     Config(String),
 }
 

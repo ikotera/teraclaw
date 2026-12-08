@@ -33,7 +33,7 @@ fn main() {
         Some("--version" | "-V") => println!("teraclaw {}", teraclaw_core::VERSION),
         Some(other) => {
             eprintln!(
-                "teraclaw: 知らない引数「{other}」\n使い方: teraclaw [measure <empty|list|stream|editor>] [--version]"
+                "teraclaw: unknown argument “{other}”\nUsage: teraclaw [measure <empty|list|stream|editor>] [--version]"
             );
             std::process::exit(2);
         }

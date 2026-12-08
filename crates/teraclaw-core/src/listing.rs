@@ -31,13 +31,21 @@ impl ListFacet {
         ListFacet::Archived,
     ];
 
-    pub fn label_ja(self) -> &'static str {
+    /// 狭い場所（A のタイル・B の区分のボタン）用の短い表示。
+    pub fn short_label(self) -> &'static str {
         match self {
-            ListFacet::All => "すべて",
-            ListFacet::Running => "動作中",
-            ListFacet::AwaitingApproval => "承認待ち",
-            ListFacet::Error => "エラー",
-            ListFacet::Archived => "アーカイブ",
+            ListFacet::AwaitingApproval => "Approval",
+            other => other.label(),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ListFacet::All => "All",
+            ListFacet::Running => "Running",
+            ListFacet::AwaitingApproval => "Needs Approval",
+            ListFacet::Error => "Error",
+            ListFacet::Archived => "Archived",
         }
     }
 
@@ -383,7 +391,7 @@ mod tests {
                 "[zeroclaw:2]",
                 "f6",
                 "b2",
-                "[未分類:1]",
+                "[Unassigned:1]",
                 "c3"
             ]
         );
@@ -424,7 +432,7 @@ mod tests {
         assert_eq!(find("ZEROCLAW"), ["b2", "f6"]);
         assert_eq!(find("bug"), ["b2"]);
         assert_eq!(find("c3"), ["c3"]);
-        assert_eq!(find("未分類"), ["c3"]);
+        assert_eq!(find("Unassigned"), ["c3"]);
         assert_eq!(find("  "), ["a1", "b2", "c3", "d4", "f6"]);
         assert!(find("見つからない").is_empty());
     }

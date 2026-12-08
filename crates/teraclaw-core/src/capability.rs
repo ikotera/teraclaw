@@ -10,39 +10,39 @@ use serde::{Deserialize, Serialize};
 pub enum Feature {
     /// プロジェクトという単位を gateway が持つ（無ければ teraclaw 側で持つ）。
     Projects,
-    /// 会話の一覧。
+    /// Session List。
     SessionList,
-    /// 会話の履歴。
+    /// Session History。
     SessionHistory,
     /// 動作中かどうかを外から問い合わせられる。
     RunningState,
     /// 承認待ちを外から（接続していなくても）知れる。
     ApprovalState,
-    /// 依頼の送信。
+    /// Send Request。
     SendRequest,
-    /// 応答の逐次の流し込み（細かいチャンク）。
+    /// 応答のIncremental Streaming（細かいチャンク）。
     IncrementalStreaming,
-    /// 道具の呼び出しの開始と結果。
+    /// Tool Callsの開始と結果。
     ToolCalls,
     /// 承認の要求と応答。
     Approvals,
     /// 取り消し。
     Abort,
-    /// スキルの一覧。
+    /// Skills。
     Skills,
-    /// 定期実行の一覧。
+    /// Scheduled Jobs。
     ScheduledJobs,
-    /// 設定の読み取り。
+    /// Read Config。
     ConfigRead,
     /// 枠（Claude Max など）の残量。
     QuotaRemaining,
     /// 会話ごとのトークン・費用。
     TokenUsage,
-    /// 会話の全文検索。
+    /// 会話のFull-Text Search。
     FullTextSearch,
-    /// 会話の作業フォルダを gateway が覚えている。
+    /// Session Working Folderを gateway が覚えている。
     SessionCwd,
-    /// サブエージェントの進み具合。
+    /// Subagent Progress。
     SubagentProgress,
 }
 
@@ -70,26 +70,26 @@ impl Feature {
     ];
 
     /// 日本語の表示名。
-    pub fn label_ja(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Feature::Projects => "プロジェクト",
-            Feature::SessionList => "会話の一覧",
-            Feature::SessionHistory => "会話の履歴",
-            Feature::RunningState => "動作中の問い合わせ",
-            Feature::ApprovalState => "承認待ちの問い合わせ",
-            Feature::SendRequest => "依頼の送信",
-            Feature::IncrementalStreaming => "逐次の流し込み",
-            Feature::ToolCalls => "道具の呼び出し",
-            Feature::Approvals => "承認",
-            Feature::Abort => "取り消し",
-            Feature::Skills => "スキルの一覧",
-            Feature::ScheduledJobs => "定期実行の一覧",
-            Feature::ConfigRead => "設定の読み取り",
-            Feature::QuotaRemaining => "枠の残量",
-            Feature::TokenUsage => "トークン",
-            Feature::FullTextSearch => "全文検索",
-            Feature::SessionCwd => "会話の作業フォルダ",
-            Feature::SubagentProgress => "サブエージェントの進み具合",
+            Feature::Projects => "Projects",
+            Feature::SessionList => "Session List",
+            Feature::SessionHistory => "Session History",
+            Feature::RunningState => "Running State",
+            Feature::ApprovalState => "Approval State",
+            Feature::SendRequest => "Send Request",
+            Feature::IncrementalStreaming => "Incremental Streaming",
+            Feature::ToolCalls => "Tool Calls",
+            Feature::Approvals => "Approvals",
+            Feature::Abort => "Abort",
+            Feature::Skills => "Skills",
+            Feature::ScheduledJobs => "Scheduled Jobs",
+            Feature::ConfigRead => "Read Config",
+            Feature::QuotaRemaining => "Quota Remaining",
+            Feature::TokenUsage => "Token Usage",
+            Feature::FullTextSearch => "Full-Text Search",
+            Feature::SessionCwd => "Session Working Folder",
+            Feature::SubagentProgress => "Subagent Progress",
         }
     }
 }
@@ -115,11 +115,11 @@ impl Support {
     }
 
     /// 表示用の印と日本語の名前。
-    pub fn label_ja(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
-            Support::Supported => "対応",
-            Support::Partial { .. } => "一部",
-            Support::Unsupported { .. } => "未対応",
+            Support::Supported => "Supported",
+            Support::Partial { .. } => "Partial",
+            Support::Unsupported { .. } => "Not supported",
         }
     }
 
@@ -189,11 +189,11 @@ mod tests {
     fn missing_feature_is_unsupported() {
         let caps = Capabilities::new()
             .supported(Feature::SessionList)
-            .partial(Feature::IncrementalStreaming, "1ターン1個");
+            .partial(Feature::IncrementalStreaming, "One per turn");
         assert!(caps.has(Feature::SessionList));
         assert!(caps.has(Feature::IncrementalStreaming));
         assert!(!caps.has(Feature::QuotaRemaining));
-        assert_eq!(caps.get(Feature::QuotaRemaining).label_ja(), "未対応");
+        assert_eq!(caps.get(Feature::QuotaRemaining).label(), "Not supported");
         assert_eq!(caps.iter_all().count(), Feature::ALL.len());
     }
 

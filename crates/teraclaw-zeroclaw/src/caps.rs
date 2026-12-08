@@ -8,22 +8,22 @@ pub fn zeroclaw_capabilities() -> Capabilities {
         .supported(Feature::SessionList)
         .partial(
             Feature::SessionHistory,
-            "発言の本文だけ。道具の呼び出しは含まれず、時刻は全件が保存時刻",
+            "Message text only. Tool calls are not included, and every timestamp is the save time",
         )
         .supported(Feature::RunningState)
         .unsupported(
             Feature::ApprovalState,
-            "承認待ちは接続中の WebSocket の approval_request でだけ分かる",
+            "Approval requests are only visible through approval_request on a connected WebSocket",
         )
         .supported(Feature::SendRequest)
         .unsupported(
             Feature::IncrementalStreaming,
-            "claude_cli は1ターンに1個の chunk（完了の直前）",
+            "claude_cli emits one chunk per turn (just before completion)",
         )
-        .partial(Feature::ToolCalls, "開始と結果だけ。実行時間・成否は無い")
+        .partial(Feature::ToolCalls, "Start and result only. No duration or success flag")
         .partial(
             Feature::Approvals,
-            "接続中の WebSocket でだけ応答できる。120 秒で自動拒否",
+            "Can only be answered on a connected WebSocket. Denied automatically after 120 seconds",
         )
         .supported(Feature::Abort)
         .supported(Feature::Skills)
@@ -31,17 +31,17 @@ pub fn zeroclaw_capabilities() -> Capabilities {
         .supported(Feature::ConfigRead)
         .unsupported(
             Feature::QuotaRemaining,
-            "gateway が枠の残量を出さない（フォーク側に追加が要る）",
+            "The gateway does not report remaining quota (the fork needs an addition)",
         )
         .unsupported(
             Feature::TokenUsage,
-            "claude_cli は使用量を捨てている（done のトークンは null）",
+            "claude_cli discards usage (the token count in done is null)",
         )
-        .unsupported(Feature::FullTextSearch, "全文検索の REST が無い")
+        .unsupported(Feature::FullTextSearch, "No REST endpoint for full-text search")
         .unsupported(
             Feature::Projects,
-            "gateway にプロジェクトは無い。teraclaw が会話とフォルダの対応を持つ",
+            "The gateway has no projects. teraclaw keeps the session-to-folder mapping",
         )
-        .unsupported(Feature::SessionCwd, "cwd は接続時に渡すだけで保存されない")
-        .unsupported(Feature::SubagentProgress, "未確認")
+        .unsupported(Feature::SessionCwd, "cwd is only passed at connect time and is not stored")
+        .unsupported(Feature::SubagentProgress, "Unverified")
 }

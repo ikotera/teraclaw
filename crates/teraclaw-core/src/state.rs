@@ -44,14 +44,14 @@ impl SessionState {
     ];
 
     /// 日本語の名前。
-    pub fn label_ja(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            SessionState::Running => "動作中",
-            SessionState::AwaitingApproval => "承認待ち",
-            SessionState::Error => "エラー",
-            SessionState::Completed => "完了",
-            SessionState::Aborted => "止めた",
-            SessionState::Idle => "待機",
+            SessionState::Running => "Running",
+            SessionState::AwaitingApproval => "Needs Approval",
+            SessionState::Error => "Error",
+            SessionState::Completed => "Done",
+            SessionState::Aborted => "Stopped",
+            SessionState::Idle => "Idle",
         }
     }
 

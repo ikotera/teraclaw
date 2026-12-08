@@ -24,13 +24,13 @@ impl SecretString {
 
 impl fmt::Debug for SecretString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SecretString(<伏せた>)")
+        f.write_str("SecretString(<redacted>)")
     }
 }
 
 impl fmt::Display for SecretString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<伏せた>")
+        f.write_str("<redacted>")
     }
 }
 
