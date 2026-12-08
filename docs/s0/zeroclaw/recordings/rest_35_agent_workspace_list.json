@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/agents/main/workspace/list",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "464"
+    },
+    "elapsed_ms": 2,
+    "body": {
+      "path": "",
+      "entries": [
+        {
+          "name": "skills",
+          "kind": "dir"
+        },
+        {
+          "name": "AGENTS.md",
+          "kind": "file",
+          "size": 2305,
+          "protected": true
+        },
+        {
+          "name": "HEARTBEAT.md",
+          "kind": "file",
+          "size": 299
+        },
+        {
+          "name": "IDENTITY.md",
+          "kind": "file",
+          "size": 269,
+          "protected": true
+        },
+        {
+          "name": "MEMORY.md",
+          "kind": "file",
+          "size": 740,
+          "protected": true
+        },
+        {
+          "name": "SOUL.md",
+          "kind": "file",
+          "size": 1692,
+          "protected": true
+        },
+        {
+          "name": "TOOLS.md",
+          "kind": "file",
+          "size": 1542
+        },
+        {
+          "name": "USER.md",
+          "kind": "file",
+          "size": 528,
+          "protected": true
+        }
+      ]
+    }
+  }
+}

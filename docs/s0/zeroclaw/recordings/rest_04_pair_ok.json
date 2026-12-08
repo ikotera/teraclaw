@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pair",
+    "headers": {
+      "Accept": "application/json",
+      "X-Pairing-Code": "<REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "182"
+    },
+    "elapsed_ms": 37,
+    "body": {
+      "message": "Save this token — use it as Authorization: Bearer <token>",
+      "paired": true,
+      "persisted": true,
+      "token": "<REDACTED>"
+    }
+  },
+  "note": "トークンは伏せた。以後は Authorization: Bearer <token>"
+}

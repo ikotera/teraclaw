@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/personality",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "52"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "error": "missing required `agent` query parameter"
+    }
+  }
+}

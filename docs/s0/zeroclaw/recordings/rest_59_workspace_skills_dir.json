@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/agents/main/workspace/list?path=skills",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "30"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "path": "skills",
+      "entries": []
+    }
+  }
+}

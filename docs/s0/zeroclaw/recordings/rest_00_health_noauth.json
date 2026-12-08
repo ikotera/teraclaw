@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/health",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "296"
+    },
+    "elapsed_ms": 25,
+    "body": {
+      "paired": true,
+      "require_pairing": true,
+      "runtime": {
+        "components": {
+          "gateway": {
+            "last_ok": "2026-12-08T10:59:57.746606+00:00",
+            "restart_count": 0,
+            "status": "ok",
+            "updated_at": "2026-12-08T10:59:57.746564+00:00"
+          }
+        },
+        "pid": 42566,
+        "updated_at": "2026-12-08T11:00:57.792901+00:00",
+        "uptime_seconds": 60
+      },
+      "status": "ok"
+    }
+  }
+}

@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/logs?limit=5",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "3148"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "events": [
+        {
+          "@timestamp": "2026-12-08T11:00:57.838Z",
+          "attributes": {
+            "_file": "crates/zeroclaw-runtime/src/live_config_authority.rs",
+            "_line": 952,
+            "task_module": "zeroclaw_runtime::live_config_authority",
+            "task_site": "crates/zeroclaw-runtime/src/live_config_authority.rs:952"
+          },
+          "event": {
+            "action": "complete",
+            "category": "internal",
+            "outcome": "success"
+          },
+          "id": "9d417654-319a-4545-8df3-67722e92e076",
+          "message": "task complete",
+          "schema_version": 2,
+          "service": {
+            "name": "zeroclaw",
+            "version": "0.9.0"
+          },
+          "severity_number": 9,
+          "severity_text": "INFO",
+          "zeroclaw": {
+            "duration_ms": 29
+          }
+        },
+        {
+          "@timestamp": "2026-12-08T11:00:57.808Z",
+          "attributes": {
+            "_file": "crates/zeroclaw-runtime/src/live_config_authority.rs",
+            "_line": 952,
+            "task_module": "zeroclaw_runtime::live_config_authority",
+            "task_site": "crates/zeroclaw-runtime/src/live_config_authority.rs:952"
+          },
+          "event": {
+            "action": "spawn",
+            "category": "internal"
+          },
+          "id": "dd564040-0e5e-4d18-a534-d275b8846a65",
+          "message": "task spawned",
+          "schema_version": 2,
+          "service": {
+            "name": "zeroclaw",
+            "version": "0.9.0"
+          },
+          "severity_number": 9,
+          "severity_text": "INFO",
+          "zeroclaw": {}
+        },
+        {
+          "@timestamp": "2026-12-08T11:00:57.801Z",
+          "attributes": {
+            "_file": "crates/zeroclaw-gateway/src/lib.rs",
+            "_line": 3415
+          },
+          "event": {
+            "action": "note",
+            "category": "internal"
+          },
+          "id": "951e7200-343d-410a-bacd-e07094cb6d56",
+          "message": "new client paired successfully",
+          "schema_version": 2,
+          "service": {
+            "name": "zeroclaw",
+            "version": "0.9.0"
+          },
+          "severity_number": 9,
+          "severity_text": "INFO",
+          "zeroclaw": {}
+        },
+        {
+          "@timestamp": "2026-12-08T11:00:57.798Z",
+          "attributes": {
+            "_file": "crates/zeroclaw-gateway/src/lib.rs",
+            "_line": 5922
+          },
+          "event": {
+            "action": "note",
+            "category": "internal"
+          },
+          "id": "8a183459-2c10-4262-88ae-f016ab6c4c33",
+          "message": "new pairing code generated via admin endpoint",
+          "schema_version": 2,
+          "service": {
+            "name": "zeroclaw",
+            "version": "0.9.0"
+          },
+          "severity_number": 9,
+          "severity_text": "INFO",
+          "zeroclaw": {}
+        },
+        {
+          "@timestamp": "2026-12-08T11:00:57.796Z",
+          "attributes": {
+            "_file": "crates/zeroclaw-gateway/src/lib.rs",
+            "_line": 3479
+          },
+          "event": {
+            "action": "note",
+            "category": "internal"
+          },
+          "id": "f3c593a1-a002-4c27-848c-571c2877541a",
+          "message": "pairing attempt with invalid code",
+          "schema_version": 2,
+          "service": {
+            "name": "zeroclaw",
+            "version": "0.9.0"
+          },
+          "severity_number": 13,
+          "severity_text": "WARN",
+          "zeroclaw": {}
+        }
+      ],
+      "next_cursor": [
+        "2026-12-08T11:00:57.796Z",
+        "f3c593a1-a002-4c27-848c-571c2877541a"
+      ],
+      "next_cursor_line_offset": 53385,
+      "next_segment_cursor": "active:53385:f3c593a1-a002-4c27-848c-571c2877541a",
+      "at_end": false,
+      "incomplete": false,
+      "persistence_enabled": true,
+      "daemon_started_at": "2026-12-08T10:59:57.746562+00:00",
+      "attribution_keys": [
+        "agent_alias",
+        "tool",
+        "session_key",
+        "cron_job_id",
+        "risk_profile",
+        "runtime_profile",
+        "memory_namespace",
+        "skill_bundle",
+        "knowledge_bundle",
+        "mcp_bundle",
+        "peer_group",
+        "sop_name",
+        "sop_run_id",
+        "model",
+        "embedding_provider",
+        "owner_tui_id",
+        "principal_id",
+        "system_alias",
+        "channel",
+        "channel_type",
+        "channel_alias",
+        "model_provider",
+        "model_provider_type",
+        "model_provider_alias",
+        "tts_provider",
+        "tts_provider_type",
+        "tts_provider_alias",
+        "transcription_provider",
+        "transcription_provider_type",
+        "transcription_provider_alias",
+        "tunnel_provider",
+        "tunnel_provider_type",
+        "tunnel_provider_alias",
+        "auth_provider",
+        "auth_provider_type",
+        "auth_provider_alias"
+      ]
+    }
+  }
+}

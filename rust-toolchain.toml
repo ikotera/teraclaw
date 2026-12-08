@@ -1,0 +1,6 @@
+# gpui-pre 0.3.16（gpui-kit 0.13 が使う GPUI）は Rust 1.96 で未安定の API（str::trim_prefix）を使うため、
+# このリポジトリだけ新しい安定版に固定する（既定のツールチェーンは変えない）。docs/s0/gpui/notes.md
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

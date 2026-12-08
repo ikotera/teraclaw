@@ -1,0 +1,24 @@
+# teraclaw の Cargo ワークスペース（dotfiles/shared-references/dev/stack-selection.md の決まりごと）
+[workspace]
+resolver = "2"
+members = ["crates/teraclaw-core", "crates/teraclaw-app"]
+# GUI を含まないクレートだけを既定のビルド・テスト対象にする（cargo test を速く保つ）
+default-members = ["crates/teraclaw-core"]
+
+[workspace.package]
+# 版の唯一の正本。scripts/bump_version.sh で上げる（versioning.md）
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+
+[workspace.lints.rust]
+# OS の API を呼ぶモジュールだけ #![allow(unsafe_code)] とし、理由を書く
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

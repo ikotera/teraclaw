@@ -1,0 +1,476 @@
+{
+ "empty": {
+  "mode": "empty",
+  "pid": 73046,
+  "env": {},
+  "footprint_10s_mb": {
+   "now": 39.0,
+   "peak": 45.7
+  },
+  "idle_cpu_s_per_10s": 0.01,
+  "cpu_total_at_20s": 0.58,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "empty",
+    "ms": "0.0",
+    "_kind": "build_view"
+   },
+   {
+    "mode": "empty",
+    "first_render_since_main_ms": "697.0",
+    "since_main_ms": "775.2",
+    "since_launch_ms": "810.3",
+    "_kind": "first_frame"
+   }
+  ],
+  "first_frame_ms_runs": [
+   199.9,
+   211.9,
+   224.1,
+   227.6,
+   246.7
+  ],
+  "first_frame_ms_median": 224.1,
+  "first_frame_ms_max": 246.7,
+  "binary_bytes": 24519712,
+  "measured_at": "2026-12-08 20:51:12 +0900"
+ },
+ "list": {
+  "mode": "list",
+  "pid": 73698,
+  "env": {},
+  "footprint_10s_mb": {
+   "now": 58.5,
+   "peak": 65.0
+  },
+  "idle_cpu_s_per_10s": 0.02,
+  "cpu_total_at_20s": 0.39,
+  "activity_wall_s": 15.11,
+  "activity_cpu_s": 1.48,
+  "activity_cpu_pct_of_core": 9.8,
+  "footprint_after_mb": {
+   "now": 74.4,
+   "peak": 80.7
+  },
+  "idle_cpu_after_s_per_10s": 0.01,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "list",
+    "ms": "0.2",
+    "_kind": "build_view"
+   },
+   {
+    "mode": "list",
+    "first_render_since_main_ms": "186.3",
+    "since_main_ms": "237.0",
+    "since_launch_ms": "260.4",
+    "_kind": "first_frame"
+   },
+   {
+    "mode": "list",
+    "since_main_s": "22.63",
+    "_kind": "activity_start"
+   },
+   {
+    "mode": "list",
+    "frames": "449",
+    "avg_ms": "33.44",
+    "max_ms": "52.24",
+    "p99_ms": "34.50",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "list",
+    "frames": "449",
+    "avg_ms": "1.83",
+    "max_ms": "31.01",
+    "p99_ms": "4.63",
+    "over_16_7_pct": "0.22",
+    "_kind": "work"
+   },
+   {
+    "mode": "list",
+    "elapsed_s": "15.03",
+    "_kind": "activity_end"
+   }
+  ],
+  "first_frame_ms_runs": [
+   197.9,
+   220.2,
+   230.8,
+   243.1,
+   273.3
+  ],
+  "first_frame_ms_median": 230.8,
+  "first_frame_ms_max": 273.3,
+  "binary_bytes": 24519712,
+  "measured_at": "2026-12-08 20:52:23 +0900"
+ },
+ "stream": {
+  "mode": "stream",
+  "pid": 74166,
+  "env": {},
+  "footprint_10s_mb": {
+   "now": 39.6,
+   "peak": 46.3
+  },
+  "idle_cpu_s_per_10s": 0.0,
+  "cpu_total_at_20s": 0.28,
+  "activity_wall_s": 69.09,
+  "activity_cpu_s": 4.61,
+  "activity_cpu_pct_of_core": 6.7,
+  "footprint_after_mb": {
+   "now": 78.9,
+   "peak": 85.2
+  },
+  "idle_cpu_after_s_per_10s": 0.0,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "stream",
+    "ms": "2.6",
+    "_kind": "build_view"
+   },
+   {
+    "mode": "stream",
+    "first_render_since_main_ms": "274.2",
+    "since_main_ms": "317.8",
+    "since_launch_ms": "330.5",
+    "_kind": "first_frame"
+   },
+   {
+    "mode": "stream",
+    "since_main_s": "22.67",
+    "_kind": "activity_start"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "5.1",
+    "chunks": "56",
+    "chars": "1525",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "10.1",
+    "chunks": "111",
+    "chars": "3023",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "15.0",
+    "chunks": "165",
+    "chars": "4508",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "20.0",
+    "chunks": "220",
+    "chars": "6011",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "25.1",
+    "chunks": "275",
+    "chars": "7526",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "30.1",
+    "chunks": "330",
+    "chars": "9017",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "35.1",
+    "chunks": "383",
+    "chars": "10524",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "40.1",
+    "chunks": "438",
+    "chars": "12022",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "45.1",
+    "chunks": "493",
+    "chars": "13515",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "50.1",
+    "chunks": "548",
+    "chars": "15018",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "55.0",
+    "chunks": "606",
+    "chars": "16512",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "60.1",
+    "chunks": "660",
+    "chars": "18015",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "65.1",
+    "chunks": "716",
+    "chars": "19515",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "68.95",
+    "chars": "20660",
+    "chunks": "759",
+    "_kind": "activity_end"
+   }
+  ],
+  "first_frame_ms_runs": [
+   260.5,
+   263.9,
+   265.0,
+   380.8,
+   840.4
+  ],
+  "first_frame_ms_median": 265.0,
+  "first_frame_ms_max": 840.4,
+  "binary_bytes": 24519712,
+  "measured_at": "2026-12-08 20:54:30 +0900"
+ },
+ "editor": {
+  "mode": "editor",
+  "pid": 19749,
+  "env": {},
+  "footprint_10s_mb": {
+   "now": 78.0,
+   "peak": 84.3
+  },
+  "idle_cpu_s_per_10s": 0.02,
+  "cpu_total_at_20s": 0.94,
+  "activity_wall_s": 15.14,
+  "activity_cpu_s": 1.97,
+  "activity_cpu_pct_of_core": 13.0,
+  "footprint_after_mb": {
+   "now": 81.8,
+   "peak": 85.8
+  },
+  "idle_cpu_after_s_per_10s": 0.0,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "editor",
+    "ms": "0.3",
+    "_kind": "build_view"
+   },
+   {
+    "mode": "editor",
+    "first_render_since_main_ms": "1339.9",
+    "since_main_ms": "1461.7",
+    "since_launch_ms": "2062.2",
+    "_kind": "first_frame"
+   },
+   {
+    "mode": "editor",
+    "since_main_s": "25.67",
+    "_kind": "activity_start"
+   },
+   {
+    "mode": "editor",
+    "frames": "450",
+    "avg_ms": "33.37",
+    "max_ms": "45.04",
+    "p99_ms": "33.62",
+    "over_16_7_pct": "100.00",
+    "over_25_pct": "100.00",
+    "_kind": "frames"
+   },
+   {
+    "mode": "editor",
+    "frames": "450",
+    "avg_ms": "2.69",
+    "max_ms": "7.00",
+    "p99_ms": "4.24",
+    "over_16_7_pct": "0.00",
+    "_kind": "work"
+   },
+   {
+    "mode": "editor",
+    "elapsed_s": "15.02",
+    "_kind": "activity_end"
+   }
+  ],
+  "first_frame_ms_runs": [
+   245.4,
+   255.4,
+   256.1,
+   266.6,
+   312.8
+  ],
+  "first_frame_ms_median": 256.1,
+  "first_frame_ms_max": 312.8,
+  "binary_bytes": 24519712,
+  "measured_at": "2026-12-08 21:15:28 +0900"
+ },
+ "stream+TERACLAW_STREAM_FADE=1": {
+  "mode": "stream",
+  "pid": 93879,
+  "env": {
+   "TERACLAW_STREAM_FADE": "1"
+  },
+  "footprint_10s_mb": {
+   "now": 39.2,
+   "peak": 45.8
+  },
+  "idle_cpu_s_per_10s": 0.03,
+  "cpu_total_at_20s": 0.48,
+  "activity_wall_s": 69.04,
+  "activity_cpu_s": 7.37,
+  "activity_cpu_pct_of_core": 10.7,
+  "footprint_after_mb": {
+   "now": 94.1,
+   "peak": 100.4
+  },
+  "idle_cpu_after_s_per_10s": 0.01,
+  "exit_code": -15,
+  "stats": [
+   {
+    "mode": "stream",
+    "ms": "3.2",
+    "_kind": "build_view"
+   },
+   {
+    "mode": "stream",
+    "first_render_since_main_ms": "616.4",
+    "since_main_ms": "666.5",
+    "since_launch_ms": "695.0",
+    "_kind": "first_frame"
+   },
+   {
+    "mode": "stream",
+    "since_main_s": "22.98",
+    "_kind": "activity_start"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "5.0",
+    "chunks": "66",
+    "chars": "1504",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "10.0",
+    "chunks": "122",
+    "chars": "3002",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "15.0",
+    "chunks": "178",
+    "chars": "4509",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "20.1",
+    "chunks": "236",
+    "chars": "6027",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "25.1",
+    "chunks": "295",
+    "chars": "7519",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "30.0",
+    "chunks": "357",
+    "chars": "9007",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "35.1",
+    "chunks": "420",
+    "chars": "10527",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "40.1",
+    "chunks": "482",
+    "chars": "12023",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "45.0",
+    "chunks": "551",
+    "chars": "13506",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "50.0",
+    "chunks": "629",
+    "chars": "15002",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "55.0",
+    "chunks": "702",
+    "chars": "16502",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "60.1",
+    "chunks": "762",
+    "chars": "18033",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "65.0",
+    "chunks": "818",
+    "chars": "19506",
+    "_kind": "progress"
+   },
+   {
+    "mode": "stream",
+    "elapsed_s": "68.91",
+    "chars": "20660",
+    "chunks": "861",
+    "_kind": "activity_end"
+   }
+  ],
+  "binary_bytes": 24519712,
+  "measured_at": "2026-12-08 20:58:55 +0900"
+ }
+}

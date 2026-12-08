@@ -1,0 +1,1031 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/integrations",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "16958"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "integrations": [
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "connect your bot",
+          "key": "telegram",
+          "name": "Telegram",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "connect your bot",
+          "key": "discord",
+          "name": "Discord",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "connect your bot",
+          "key": "slack",
+          "name": "Slack",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "connect to your bot",
+          "key": "mattermost",
+          "name": "Mattermost",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "macOS only",
+          "key": "imessage",
+          "name": "iMessage",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "self-hosted chat",
+          "key": "matrix",
+          "name": "Matrix",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "An open-source, encrypted messaging service",
+          "key": "signal",
+          "name": "Signal",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Business Cloud API",
+          "key": "whatsapp",
+          "name": "WhatsApp",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "native WhatsApp Web (wa-rs)",
+          "key": "whatsapp",
+          "name": "WhatsApp Web",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "iMessage/RCS/SMS via Linq API",
+          "key": "linq",
+          "name": "Linq",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "NextCloud Talk platform",
+          "key": "nextcloud_talk",
+          "name": "NextCloud Talk",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Email over IMAP/SMTP",
+          "key": "email",
+          "name": "Email",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Gmail Pub/Sub push notifications",
+          "key": "gmail_push",
+          "name": "Gmail Push",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Lark Bot",
+          "key": "lark",
+          "name": "Lark",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "DingTalk Stream Mode",
+          "key": "dingtalk",
+          "name": "DingTalk",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "WeCom Bot Webhook",
+          "key": "wecom",
+          "name": "WeCom",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "WeCom AI Bot long connection",
+          "key": "wecom_ws",
+          "name": "WeCom WebSocket",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "WeChat iLink Bot",
+          "key": "wechat",
+          "name": "WeChat",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Tencent QQ Bot",
+          "key": "qq",
+          "name": "QQ Official",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Nostr DMs",
+          "key": "nostr",
+          "name": "Nostr",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "ClawdTalk Channel",
+          "key": "clawdtalk",
+          "name": "ClawdTalk",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Reddit bot (OAuth2)",
+          "key": "reddit",
+          "name": "Reddit",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "AT Protocol",
+          "key": "bluesky",
+          "name": "Bluesky",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Git forge (GitHub, Gitea, Forgejo): issues, PRs & events",
+          "key": "git",
+          "name": "Git",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "X/Twitter Bot via API v2",
+          "key": "twitter",
+          "name": "X/Twitter",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "Mochat Customer Service",
+          "key": "mochat",
+          "name": "Mochat",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "connect your LINE bot",
+          "key": "line",
+          "name": "LINE",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "outbound voice call channel",
+          "key": "voice_call",
+          "name": "Voice Call",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "voice wake word detection",
+          "key": "voice_wake",
+          "name": "VoiceWake",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "MQTT SOP Listener",
+          "key": "mqtt",
+          "name": "MQTT",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "AMQP topic consumer",
+          "key": "amqp",
+          "name": "AMQP",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "filesystem change SOP listener",
+          "key": "filesystem",
+          "name": "Filesystem",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "HTTP endpoint",
+          "key": "webhook",
+          "name": "Webhook",
+          "status": "Available"
+        },
+        {
+          "category": "Chat",
+          "category_label": "Chat Providers",
+          "description": "installed WASM channel plugin",
+          "key": "plugin",
+          "name": "Plugin",
+          "status": "Available"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Open URLs and control Chrome/Chromium",
+          "key": null,
+          "name": "Browser",
+          "status": "Active"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Drive, Gmail, Calendar, Sheets, Docs via gws CLI",
+          "key": null,
+          "name": "Google Workspace",
+          "status": "Available"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Scheduled tasks",
+          "key": null,
+          "name": "Cron",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "openrouter",
+          "name": "OpenRouter",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "anthropic",
+          "name": "Anthropic",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "openai",
+          "name": "OpenAI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "telnyx",
+          "name": "Telnyx",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "azure",
+          "name": "Azure OpenAI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "ollama",
+          "name": "Ollama",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "hailo_ollama",
+          "name": "Hailo-Ollama",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "gemini",
+          "name": "Google Gemini",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "venice",
+          "name": "Venice",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "nearai",
+          "name": "NEAR AI Cloud",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "vercel",
+          "name": "Vercel AI Gateway",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "cloudflare",
+          "name": "Cloudflare AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "atlascloud",
+          "name": "Atlas Cloud",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "cheaperinference",
+          "name": "Cheaper Inference",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "bf16",
+          "name": "bf16.ai",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "moonshot",
+          "name": "Moonshot",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "synthetic",
+          "name": "Synthetic",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "opencode",
+          "name": "OpenCode",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "zai",
+          "name": "Z.AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "glm",
+          "name": "GLM (Zhipu)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "minimax",
+          "name": "MiniMax",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "bedrock",
+          "name": "Amazon Bedrock",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "qianfan",
+          "name": "Qianfan (Baidu)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "doubao",
+          "name": "Doubao (Volcengine)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "qwen",
+          "name": "Qwen (DashScope / Qwen Code OAuth)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "groq",
+          "name": "Groq",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "mistral",
+          "name": "Mistral",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "xai",
+          "name": "xAI (Grok)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "crusoe",
+          "name": "Crusoe Managed Inference",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "deepseek",
+          "name": "DeepSeek",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "together",
+          "name": "Together AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "fireworks",
+          "name": "Fireworks AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "novita",
+          "name": "Novita AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "perplexity",
+          "name": "Perplexity",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "cohere",
+          "name": "Cohere",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "copilot",
+          "name": "GitHub Copilot",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "grok_cli",
+          "name": "Grok Build CLI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "antigravity_cli",
+          "name": "Antigravity CLI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "claude_cli",
+          "name": "Claude Code CLI",
+          "status": "Active"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "kilocli",
+          "name": "KiloCLI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "kilo",
+          "name": "Kilo",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "zerorouter",
+          "name": "ZeroRouter",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "lmstudio",
+          "name": "LM Studio",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "llamacpp",
+          "name": "llama.cpp server",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "sglang",
+          "name": "SGLang",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "vllm",
+          "name": "vLLM",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "osaurus",
+          "name": "Osaurus",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "nvidia",
+          "name": "NVIDIA NIM",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "siliconflow",
+          "name": "SiliconFlow",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "aihubmix",
+          "name": "AiHubMix",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "litellm",
+          "name": "LiteLLM",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "atomic_chat",
+          "name": "Atomic Chat",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "astrai",
+          "name": "Astrai",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "deepmyst",
+          "name": "DeepMyst",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "manifest",
+          "name": "Manifest",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "morph",
+          "name": "Morph (Fast Apply)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "github_models",
+          "name": "GitHub Models",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "upstage",
+          "name": "Upstage Solar",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "featherless",
+          "name": "Featherless AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "arcee",
+          "name": "Arcee AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "lambda_ai",
+          "name": "Lambda AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "inception",
+          "name": "Inception Labs (Mercury)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "custom",
+          "name": "Custom (OpenAI-compatible)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "cerebras",
+          "name": "Cerebras",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "sambanova",
+          "name": "SambaNova",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "hyperbolic",
+          "name": "Hyperbolic",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "deepinfra",
+          "name": "DeepInfra",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "huggingface",
+          "name": "Hugging Face",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "ai21",
+          "name": "AI21 Labs",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "reka",
+          "name": "Reka",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "baseten",
+          "name": "Baseten",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "nscale",
+          "name": "Nscale",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "anyscale",
+          "name": "Anyscale",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "nebius",
+          "name": "Nebius Token Factory",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "friendli",
+          "name": "Friendli AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "lepton",
+          "name": "Lepton AI",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "stepfun",
+          "name": "Stepfun",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "baichuan",
+          "name": "Baichuan",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "yi",
+          "name": "01.AI (Yi)",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "hunyuan",
+          "name": "Tencent Hunyuan",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "ovh",
+          "name": "OVHcloud AI Endpoints",
+          "status": "Available"
+        },
+        {
+          "category": "AiModel",
+          "category_label": "AI Models",
+          "description": "",
+          "key": "avian",
+          "name": "Avian",
+          "status": "Available"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Terminal command execution",
+          "key": null,
+          "name": "Shell",
+          "status": "Active"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Read/write files",
+          "key": null,
+          "name": "File System",
+          "status": "Active"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Forecasts & conditions (wttr.in)",
+          "key": null,
+          "name": "Weather",
+          "status": "Active"
+        },
+        {
+          "category": "ToolsAutomation",
+          "category_label": "Tools & Automation",
+          "description": "Spawn an ephemeral SubAgent that inherits this agent's identity",
+          "key": null,
+          "name": "Spawn SubAgent",
+          "status": "Active"
+        },
+        {
+          "category": "Platform",
+          "category_label": "Platforms",
+          "description": "",
+          "key": null,
+          "name": "macOS",
+          "status": "Active"
+        },
+        {
+          "category": "Platform",
+          "category_label": "Platforms",
+          "description": "",
+          "key": null,
+          "name": "Linux",
+          "status": "Available"
+        },
+        {
+          "category": "Platform",
+          "category_label": "Platforms",
+          "description": "",
+          "key": null,
+          "name": "Windows",
+          "status": "Available"
+        }
+      ]
+    }
+  }
+}

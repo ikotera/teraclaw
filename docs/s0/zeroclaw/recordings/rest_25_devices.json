@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/devices",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "472"
+    },
+    "elapsed_ms": 2,
+    "body": {
+      "count": 2,
+      "current_device_id": "6b19f3fe-1a43-45a5-94f7-69675aeff18d",
+      "devices": [
+        {
+          "device_type": "browser",
+          "id": "75cae213-79e9-4ba2-a918-fc38479338a4",
+          "ip_address": "127.0.0.1",
+          "last_seen": "2026-12-08T01:53:17.704259Z",
+          "name": "Safari on macOS",
+          "paired_at": "2026-12-08T01:53:17.703557Z"
+        },
+        {
+          "device_type": null,
+          "id": "6b19f3fe-1a43-45a5-94f7-69675aeff18d",
+          "ip_address": "127.0.0.1",
+          "last_seen": "2026-12-08T11:00:57.801198Z",
+          "name": null,
+          "paired_at": "2026-12-08T11:00:57.801198Z"
+        }
+      ]
+    }
+  }
+}

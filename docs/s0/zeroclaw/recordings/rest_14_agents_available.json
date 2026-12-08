@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/agents/available",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "44"
+    },
+    "elapsed_ms": 0,
+    "body": {
+      "agents": [
+        {
+          "alias": "main",
+          "enabled": true
+        }
+      ]
+    }
+  }
+}

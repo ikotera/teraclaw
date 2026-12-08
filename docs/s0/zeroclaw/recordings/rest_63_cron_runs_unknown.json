@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/cron/none/runs",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "57"
+    },
+    "elapsed_ms": 2,
+    "body": {
+      "error": "Cron job not found: Cron job 'none' not found"
+    }
+  }
+}

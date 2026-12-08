@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/status",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "95"
+    },
+    "elapsed_ms": 0,
+    "body": {
+      "error": "Unauthorized — pair first via POST /pair, then send Authorization: Bearer <token>"
+    }
+  }
+}

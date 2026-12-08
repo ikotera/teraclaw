@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/c22b7e15-ba76-432d-a537-75c8f7e874a6/messages",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "767"
+    },
+    "elapsed_ms": 0,
+    "body": {
+      "messages": [
+        {
+          "content": "<本文は伏せた: 72文字>",
+          "created_at": "2026-12-08T11:04:34.242873+00:00",
+          "role": "user"
+        },
+        {
+          "content": "<本文は伏せた: 76文字>",
+          "created_at": "2026-12-08T11:04:34.242873+00:00",
+          "role": "assistant"
+        },
+        {
+          "content": "<本文は伏せた: 136文字>",
+          "created_at": "2026-12-08T11:04:34.242873+00:00",
+          "role": "user"
+        },
+        {
+          "content": "<本文は伏せた: 21文字>",
+          "created_at": "2026-12-08T11:04:34.242873+00:00",
+          "role": "assistant"
+        }
+      ],
+      "session_id": "c22b7e15-ba76-432d-a537-75c8f7e874a6",
+      "session_persistence": true
+    }
+  }
+}

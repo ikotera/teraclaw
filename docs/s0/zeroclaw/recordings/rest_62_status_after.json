@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/status?agent=main",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "830"
+    },
+    "elapsed_ms": 12,
+    "body": {
+      "version": "0.9.0",
+      "model_provider": "claude_cli.default",
+      "model": "sonnet",
+      "temperature": null,
+      "uptime_seconds": 458,
+      "daemon_started_at": "2026-12-08T10:59:57.746562+00:00",
+      "gateway_port": 42617,
+      "locale": "en-JP",
+      "memory_backend": "sqlite",
+      "paired": true,
+      "channels": {},
+      "nodes": {
+        "connected": [],
+        "mdns_peers": []
+      },
+      "health": {
+        "pid": 42566,
+        "updated_at": "2026-12-08T11:07:35.962291+00:00",
+        "uptime_seconds": 458,
+        "components": {
+          "gateway": {
+            "status": "ok",
+            "updated_at": "2026-12-08T10:59:57.746564+00:00",
+            "last_ok": "2026-12-08T10:59:57.746606+00:00",
+            "last_error": null,
+            "restart_count": 0
+          }
+        }
+      },
+      "agent_alias": "main",
+      "process": {
+        "rss_bytes": 31260672,
+        "system_ram_total_bytes": 8589934592,
+        "cpu_percent": 0.34521675,
+        "num_cpus": 8
+      },
+      "check_updates": true,
+      "allow_self_upgrade": false,
+      "restart_mode": "supervised",
+      "restart_hint": "launchctl kickstart -k <your-zeroclaw-label>"
+    }
+  }
+}

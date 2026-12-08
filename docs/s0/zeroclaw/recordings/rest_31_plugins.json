@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/plugins",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "134"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "plugins_enabled": false,
+      "wasm_plugins_available": false,
+      "plugins_dir": "~/.zeroclaw/plugins",
+      "plugins": [],
+      "issues": []
+    }
+  }
+}

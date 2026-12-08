@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "2142"
+    },
+    "elapsed_ms": 32,
+    "body": {
+      "sessions": [
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:06:02.415228+00:00",
+          "last_activity": "2026-12-08T11:06:08.767242+00:00",
+          "message_count": 6,
+          "session_id": "66b9ba13-446e-4e20-910c-dc5a021bf984",
+          "session_key": "gw_66b9ba13-446e-4e20-910c-dc5a021bf984"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:05:46.034790+00:00",
+          "last_activity": "2026-12-08T11:05:46.034790+00:00",
+          "message_count": 0,
+          "session_id": "7994d44d-01e9-4d7b-af93-d2b1b6b7bbba",
+          "session_key": "gw_7994d44d-01e9-4d7b-af93-d2b1b6b7bbba"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:05:43.024277+00:00",
+          "last_activity": "2026-12-08T11:05:43.024277+00:00",
+          "message_count": 0,
+          "session_id": "ef89ed59-a31b-4381-8cd4-6b0ebab37d72",
+          "session_key": "gw_ef89ed59-a31b-4381-8cd4-6b0ebab37d72"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:05:43.018004+00:00",
+          "last_activity": "2026-12-08T11:05:43.018004+00:00",
+          "message_count": 0,
+          "session_id": "06370e05-9030-4e4e-b1ce-d7d4c45e02e9",
+          "session_key": "gw_06370e05-9030-4e4e-b1ce-d7d4c45e02e9"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:04:29.541334+00:00",
+          "last_activity": "2026-12-08T11:04:34.242873+00:00",
+          "message_count": 4,
+          "session_id": "c22b7e15-ba76-432d-a537-75c8f7e874a6",
+          "session_key": "gw_c22b7e15-ba76-432d-a537-75c8f7e874a6"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:04:05.587390+00:00",
+          "last_activity": "2026-12-08T11:04:12.317609+00:00",
+          "message_count": 4,
+          "session_id": "9f39fddb-8662-42ee-a601-a7c076b4d991",
+          "session_key": "gw_9f39fddb-8662-42ee-a601-a7c076b4d991"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T11:01:29.650554+00:00",
+          "last_activity": "2026-12-08T11:03:43.072775+00:00",
+          "message_count": 8,
+          "session_id": "4596120e-d8cc-418e-96f7-f0f964aeaa1b",
+          "session_key": "gw_4596120e-d8cc-418e-96f7-f0f964aeaa1b"
+        },
+        {
+          "agent_alias": "main",
+          "channel_id": null,
+          "created_at": "2026-12-08T01:55:39.012351+00:00",
+          "last_activity": "2026-12-08T01:55:46.836321+00:00",
+          "message_count": 2,
+          "session_id": "d48580c1-e016-41b0-88cd-d08d4ca1a632",
+          "session_key": "gw_d48580c1-e016-41b0-88cd-d08d4ca1a632"
+        }
+      ]
+    }
+  }
+}

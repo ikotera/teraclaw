@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/paircode/new",
+    "headers": {
+      "Accept": "application/json",
+      "X-ZeroClaw-Admin-Token": "<REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "164"
+    },
+    "elapsed_ms": 2,
+    "body": {
+      "message": "New pairing code generated — use this one-time code to pair",
+      "pairing_code": "<REDACTED>",
+      "pairing_required": true,
+      "success": true
+    }
+  },
+  "note": "localhost 限定。data/gateway-admin.token の値をヘッダーで示す。コードは伏せた"
+}

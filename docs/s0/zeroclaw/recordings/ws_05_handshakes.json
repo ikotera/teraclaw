@@ -1,0 +1,114 @@
+[
+  {
+    "label": "no_token",
+    "path": "/ws/chat?agent=main",
+    "status_line": "HTTP/1.1 401 Unauthorized",
+    "body": "Unauthorized: provide Authorization header, Sec-WebSocket-Protocol bearer, or ?token= query param",
+    "frames": []
+  },
+  {
+    "label": "query_token",
+    "path": "/ws/chat?agent=main&token=<REDACTED>",
+    "status_line": "HTTP/1.1 101 Switching Protocols",
+    "body": "",
+    "frames": [
+      {
+        "op": 1,
+        "payload": "{\"message_count\":0,\"resumed\":false,\"session_id\":\"64ea9381-42ae-4106-b16f-c46e133f153b\",\"type\":\"session_start\"}"
+      },
+      {
+        "end": "TimeoutError"
+      }
+    ]
+  },
+  {
+    "label": "subprotocol_bearer",
+    "path": "/ws/chat?agent=main",
+    "status_line": "HTTP/1.1 101 Switching Protocols",
+    "body": "",
+    "frames": [
+      {
+        "op": 1,
+        "payload": "{\"message_count\":0,\"resumed\":false,\"session_id\":\"87b8c625-7560-40d7-9826-a9244e1a007d\",\"type\":\"session_start\"}"
+      },
+      {
+        "end": "TimeoutError"
+      }
+    ]
+  },
+  {
+    "label": "missing_agent",
+    "path": "/ws/chat",
+    "status_line": "HTTP/1.1 400 Bad Request",
+    "body": "Missing required `agent` query parameter — pass `?agent=<alias>` matching a configured [agents.<alias>] entry.",
+    "frames": []
+  },
+  {
+    "label": "unknown_agent",
+    "path": "/ws/chat?agent=nope",
+    "status_line": "HTTP/1.1 400 Bad Request",
+    "body": "Unknown agent `nope` — no [agents.nope] entry configured.",
+    "frames": []
+  },
+  {
+    "label": "invalid_cwd",
+    "path": "/ws/chat?agent=main",
+    "status_line": "HTTP/1.1 101 Switching Protocols",
+    "body": "",
+    "frames": [
+      {
+        "op": 1,
+        "payload": "{\"message_count\":0,\"resumed\":false,\"session_id\":\"06370e05-9030-4e4e-b1ce-d7d4c45e02e9\",\"type\":\"session_start\"}"
+      },
+      {
+        "op": 1,
+        "payload": "{\"message\":\"Connection established\",\"type\":\"connected\"}"
+      },
+      {
+        "op": 1,
+        "payload": "{\"code\":\"INVALID_CWD\",\"message\":\"cwd is not a usable directory (/nonexistent/dir): No such file or directory (os error 2)\",\"type\":\"error\"}"
+      },
+      {
+        "end": "EOFError"
+      }
+    ]
+  },
+  {
+    "label": "valid_cwd_connect_frame",
+    "path": "/ws/chat?agent=main",
+    "status_line": "HTTP/1.1 101 Switching Protocols",
+    "body": "",
+    "frames": [
+      {
+        "op": 1,
+        "payload": "{\"message_count\":0,\"resumed\":false,\"session_id\":\"ef89ed59-a31b-4381-8cd4-6b0ebab37d72\",\"type\":\"session_start\"}"
+      },
+      {
+        "op": 1,
+        "payload": "{\"message\":\"Connection established\",\"type\":\"connected\"}"
+      },
+      {
+        "end": "TimeoutError"
+      }
+    ]
+  },
+  {
+    "label": "bad_first_frame_type",
+    "path": "/ws/chat?agent=main",
+    "status_line": "HTTP/1.1 101 Switching Protocols",
+    "body": "",
+    "frames": [
+      {
+        "op": 1,
+        "payload": "{\"message_count\":0,\"resumed\":false,\"session_id\":\"7994d44d-01e9-4d7b-af93-d2b1b6b7bbba\",\"type\":\"session_start\"}"
+      },
+      {
+        "op": 1,
+        "payload": "{\"message\":\"Unsupported message type \\\"ping\\\". Send {\\\"type\\\":\\\"message\\\",\\\"content\\\":\\\"your text\\\"}\",\"type\":\"error\"}"
+      },
+      {
+        "end": "TimeoutError"
+      }
+    ]
+  }
+]

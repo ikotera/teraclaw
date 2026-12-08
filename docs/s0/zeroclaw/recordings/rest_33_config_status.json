@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/config/status",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "98"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "needs_quickstart": false,
+      "reason": "has_dispatchable_agent",
+      "has_partial_state": true,
+      "missing": []
+    }
+  }
+}

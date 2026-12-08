@@ -1,0 +1,279 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/openapi.json",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "1752715"
+    },
+    "elapsed_ms": 21,
+    "body": {
+      "info": {
+        "description": "Per-property CRUD endpoints over the same `Config` mutation core that `zeroclaw config get/set/list/init/migrate` uses on the CLI. See https://github.com/zeroclaw-labs/zeroclaw/issues/6175 for the full surface and acceptance checklist.",
+        "title": "ZeroClaw Gateway — Config CRUD",
+        "version": "0.9.0"
+      },
+      "paths": {
+        "/a2a/{alias}": {
+          "post": {
+            "summary": "Send a task to a published A2A agent",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "a2a"
+            ],
+            "responses": [
+              "200",
+              "401",
+              "404"
+            ],
+            "requestBody": true
+          }
+        },
+        "/api/config": {
+          "patch": {
+            "summary": "Apply a JSON Patch (RFC 6902) document atomically",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200",
+              "400",
+              "404",
+              "409",
+              "500"
+            ],
+            "requestBody": true
+          }
+        },
+        "/api/config/drift": {
+          "get": {
+            "summary": "Drift between in-memory and on-disk config",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/config/init": {
+          "post": {
+            "summary": "Instantiate `None` nested sections with defaults",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/config/list": {
+          "get": {
+            "summary": "Enumerate properties",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/config/migrate": {
+          "post": {
+            "summary": "Apply on-disk schema migration in place",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/config/prop": {
+          "delete": {
+            "summary": "Reset one property to its default",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200",
+              "404"
+            ],
+            "requestBody": false
+          },
+          "get": {
+            "summary": "Read one property",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200",
+              "404"
+            ],
+            "requestBody": false
+          },
+          "put": {
+            "summary": "Set one property",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200",
+              "404"
+            ],
+            "requestBody": true
+          }
+        },
+        "/api/config/reload-status": {
+          "get": {
+            "summary": "Pending-reload flag for the running daemon",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "config"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/openrouter/credits": {
+          "get": {
+            "summary": "Read OpenRouter account credits",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "providers"
+            ],
+            "responses": [
+              "200",
+              "204",
+              "401"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/plugins": {
+          "get": {
+            "summary": "List plugin packages",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "plugins"
+            ],
+            "responses": [
+              "200",
+              "401"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/skills/slash-option-kinds": {
+          "get": {
+            "summary": "Typed slash-option kind registry",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "skills"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/status": {
+          "get": {
+            "summary": "Read gateway status",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "status"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/version/check": {
+          "get": {
+            "summary": "Check for a newer release",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "version"
+            ],
+            "responses": [
+              "200"
+            ],
+            "requestBody": false
+          }
+        },
+        "/api/version/upgrade": {
+          "post": {
+            "summary": "Apply an upgrade via `zeroclaw update`",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "version"
+            ],
+            "responses": [
+              "202",
+              "400",
+              "403",
+              "409"
+            ],
+            "requestBody": true
+          }
+        },
+        "/api/version/upgrade/status": {
+          "get": {
+            "summary": "Poll in-flight upgrade progress",
+            "operationId": null,
+            "security": null,
+            "tags": [
+              "version"
+            ],
+            "responses": [
+              "200",
+              "404"
+            ],
+            "requestBody": false
+          }
+        }
+      },
+      "note": "巨大なため paths を要約（本物は GET /api/openapi.json）"
+    }
+  }
+}

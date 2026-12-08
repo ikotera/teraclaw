@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/version/check",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "24091"
+    },
+    "elapsed_ms": 30,
+    "body": {
+      "current_version": "0.9.0",
+      "latest_version": "0.9.0",
+      "is_newer": false,
+      "release_url": "https://github.com/zeroclaw-labs/zeroclaw/releases/tag/v0.9.0",
+      "release_notes": "<本文は伏せた: 23557文字>",
+      "published_at": "2026-11-12T02:02:49Z"
+    }
+  }
+}

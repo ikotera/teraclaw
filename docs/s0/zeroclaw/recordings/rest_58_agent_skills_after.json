@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/agents/main/skills",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "507"
+    },
+    "elapsed_ms": 3,
+    "body": {
+      "agent": "main",
+      "skills": [
+        {
+          "name": "zeroclaw-docs",
+          "description": "Use when a user asks how ZeroClaw itself works or requests setup, configuration, diagnostics, capability discovery, extension, or operation of the current ZeroClaw installation. Do not use for ordinary software tasks that merely mention a ZeroClaw concept or repository file. Verify the installed build through live CLI, schema, runtime, and matching official documentation before answering or acting.",
+          "origin": "built-in",
+          "editable": false
+        }
+      ]
+    }
+  }
+}

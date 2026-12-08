@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/cron/settings",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "64"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "catch_up_on_startup": true,
+      "enabled": true,
+      "max_run_history": 50
+    }
+  }
+}

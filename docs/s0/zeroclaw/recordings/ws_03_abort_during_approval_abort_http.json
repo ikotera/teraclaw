@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/c22b7e15-ba76-432d-a537-75c8f7e874a6/abort",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "20"
+    },
+    "elapsed_ms": 29,
+    "body": {
+      "status": "aborted"
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/personality?agent=main",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "557"
+    },
+    "elapsed_ms": 0,
+    "body": {
+      "files": [
+        {
+          "filename": "SOUL.md",
+          "exists": true,
+          "size": 1692,
+          "mtime_ms": 1796694939036
+        },
+        {
+          "filename": "IDENTITY.md",
+          "exists": true,
+          "size": 269,
+          "mtime_ms": 1796694939036
+        },
+        {
+          "filename": "USER.md",
+          "exists": true,
+          "size": 528,
+          "mtime_ms": 1796694939036
+        },
+        {
+          "filename": "AGENTS.md",
+          "exists": true,
+          "size": 2305,
+          "mtime_ms": 1796694939037
+        },
+        {
+          "filename": "TOOLS.md",
+          "exists": true,
+          "size": 1542,
+          "mtime_ms": 1796694939037
+        },
+        {
+          "filename": "HEARTBEAT.md",
+          "exists": true,
+          "size": 299,
+          "mtime_ms": 1796694939037
+        },
+        {
+          "filename": "MEMORY.md",
+          "exists": true,
+          "size": 740,
+          "mtime_ms": 1796694939037
+        }
+      ],
+      "max_chars": 20000
+    }
+  }
+}

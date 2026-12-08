@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/4596120e-d8cc-418e-96f7-f0f964aeaa1b/state",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "68"
+    },
+    "elapsed_ms": 1,
+    "body": {
+      "session_id": "4596120e-d8cc-418e-96f7-f0f964aeaa1b",
+      "state": "idle"
+    }
+  }
+}

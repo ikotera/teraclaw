@@ -1,0 +1,2197 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/tools",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "55499"
+    },
+    "elapsed_ms": 3,
+    "body": {
+      "tools": [
+        {
+          "description": "Execute a shell command in the workspace directory",
+          "name": "shell",
+          "parameters": {
+            "properties": {
+              "command": {
+                "description": "The shell command to execute",
+                "type": "string"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Read file contents with line numbers. Supports partial reading via offset and limit. Binary and image files are rejected (use the image_info tool for images). Set encoding=\"base64\" to return raw bytes base64-encoded (for binary files such as .pdf/.xlsx/.docx); offset/limit are ignored in that mode.",
+          "name": "file_read",
+          "parameters": {
+            "properties": {
+              "encoding": {
+                "description": "Output encoding (default: 'utf8'). Use 'base64' to read binary files as base64-encoded bytes.",
+                "enum": [
+                  "utf8",
+                  "base64"
+                ],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Maximum number of lines to return (default: all). Ignored when encoding is 'base64'.",
+                "type": "integer"
+              },
+              "offset": {
+                "description": "Starting line number (1-based, default: 1). Ignored when encoding is 'base64'.",
+                "type": "integer"
+              },
+              "path": {
+                "description": "Path to the file. Relative paths resolve from workspace root; absolute paths must be within the workspace.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Write contents to a file in the workspace. Text by default; set encoding=\"base64\" to write binary files (e.g. .xlsx/.docx) by decoding base64 content into raw bytes.",
+          "name": "file_write",
+          "parameters": {
+            "properties": {
+              "content": {
+                "description": "Content to write. UTF-8 text when encoding is 'utf8'; base64-encoded bytes when encoding is 'base64'.",
+                "type": "string"
+              },
+              "encoding": {
+                "description": "How to interpret 'content' before writing (default: 'utf8'). Use 'base64' for binary files.",
+                "enum": [
+                  "utf8",
+                  "base64"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "description": "Path to the file. Relative paths resolve from workspace; outside paths require policy allowlist.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Edit a file by replacing an exact string match with new content",
+          "name": "file_edit",
+          "parameters": {
+            "properties": {
+              "new_string": {
+                "description": "The replacement text (empty string to delete the matched text)",
+                "type": "string"
+              },
+              "old_string": {
+                "description": "The exact text to find and replace (must appear exactly once in the file)",
+                "type": "string"
+              },
+              "path": {
+                "description": "Path to the file. Relative paths resolve from workspace; outside paths require policy allowlist.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "old_string",
+              "new_string"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Search for files matching a glob pattern within the workspace, or under an allowed root with an absolute pattern. Returns a sorted list of matching file paths: relative to the workspace root, absolute for files outside it. Examples: '**/*.rs' (all Rust files), 'src/**/mod.rs' (all mod.rs in src).",
+          "name": "glob_search",
+          "parameters": {
+            "properties": {
+              "pattern": {
+                "description": "Glob pattern to match files, e.g. '**/*.rs', 'src/**/mod.rs'",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pattern"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Search file contents by regex pattern within the workspace. Supports ripgrep (rg) with grep or internal fallback. Output modes: 'content' (matching lines with context), 'files_with_matches' (file paths only), 'count' (match counts per file). Example: pattern='fn main', include='*.rs', output_mode='content'.",
+          "name": "content_search",
+          "parameters": {
+            "properties": {
+              "case_sensitive": {
+                "default": true,
+                "description": "Case-sensitive matching. Defaults to true",
+                "type": "boolean"
+              },
+              "context_after": {
+                "default": 0,
+                "description": "Lines of context after each match (content mode only)",
+                "type": "integer"
+              },
+              "context_before": {
+                "default": 0,
+                "description": "Lines of context before each match (content mode only)",
+                "type": "integer"
+              },
+              "include": {
+                "description": "File glob filter, e.g. '*.rs', '*.{ts,tsx}'",
+                "type": "string"
+              },
+              "max_results": {
+                "default": 1000,
+                "description": "Maximum number of results to return. Defaults to 1000",
+                "type": "integer"
+              },
+              "multiline": {
+                "default": false,
+                "description": "Enable multiline matching (ripgrep only, errors on non-ripgrep fallback)",
+                "type": "boolean"
+              },
+              "output_mode": {
+                "default": "content",
+                "description": "Output format: 'content' (matching lines), 'files_with_matches' (paths only), 'count' (match counts)",
+                "enum": [
+                  "content",
+                  "files_with_matches",
+                  "count"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "default": ".",
+                "description": "Directory to search in, relative to workspace root. Defaults to '.'",
+                "type": "string"
+              },
+              "pattern": {
+                "description": "Regular expression pattern to search for",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pattern"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Create a scheduled cron job (shell or agent) with cron/at/after/every schedules. Use job_type='agent' with a prompt to run the AI agent on schedule. For relative one-shot reminders such as 'in 10 minutes' or 'after 2 hours', use schedule={\"kind\":\"after\",\"after_seconds\":...}; the runtime resolves it with the live clock when the tool executes. To deliver output to a configured channel, set delivery={\"mode\":\"announce\",\"channel\":\"discord\",\"to\":\"<channel_id_or_chat_id>\"}. For webhook deliveries that must thread through the originating conversation, also set delivery.thread_id=\"<reply_target>\". This is the preferred tool for sending scheduled/delayed messages to users via channels.",
+          "name": "cron_add",
+          "parameters": {
+            "properties": {
+              "allowed_tools": {
+                "description": "Optional allowlist of tool names for agent jobs. When omitted, cron-launched agent runs keep non-scheduler tools available but exclude scheduler mutation tools such as cron_add, cron_update, cron_remove, cron_run, and schedule. Include those names explicitly to opt back in.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "approved": {
+                "default": false,
+                "description": "Set true to explicitly approve medium/high-risk shell commands in supervised mode",
+                "type": "boolean"
+              },
+              "command": {
+                "description": "Shell command to run (required when job_type is 'shell')",
+                "type": "string"
+              },
+              "delete_after_run": {
+                "description": "If true, the job is automatically deleted after its first successful run. Defaults to true for one-shot 'at' and 'after' schedules.",
+                "type": "boolean"
+              },
+              "delivery": {
+                "description": "Optional delivery config to send job output to a channel after each run. When created from a chat turn, omitted fields default to announcing back to that conversation.",
+                "properties": {
+                  "best_effort": {
+                    "description": "If true, a delivery failure does not fail the job itself. Defaults to true.",
+                    "type": "boolean"
+                  },
+                  "channel": {
+                    "description": "Channel to deliver output to: either a channel type ('telegram') or a configured instance's composite key ('telegram.work'). Supported types: telegram, discord, slack, mattermost, matrix, qq, whatsapp, webhook, lark, feishu, dingtalk, wechat, signal, email. From a chat turn this resolves to that conversation's own channel instance; pass the composite key to deliver elsewhere.",
+                    "pattern": "^(telegram|discord|slack|mattermost|matrix|qq|whatsapp|webhook|lark|feishu|dingtalk|wechat|signal|email)(\\.[A-Za-z0-9_-]+)?$",
+                    "type": "string"
+                  },
+                  "mode": {
+                    "description": "'announce' sends output to the specified channel; 'none' disables delivery",
+                    "enum": [
+                      "none",
+                      "announce"
+                    ],
+                    "type": "string"
+                  },
+                  "thread_id": {
+                    "description": "Optional thread/conversation identifier. Used by the webhook channel to route callbacks to the originating conversation; ignored by channels whose threading is implied by `to`.",
+                    "type": "string"
+                  },
+                  "to": {
+                    "description": "Destination ID: Discord channel ID, Telegram chat ID, Slack channel name, webhook recipient, etc.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "job_type": {
+                "description": "Type of job: 'shell' runs a command, 'agent' runs the AI agent with a prompt",
+                "enum": [
+                  "shell",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              "model": {
+                "description": "Optional model override for agent jobs, e.g. 'x-ai/grok-4-1-fast'",
+                "type": "string"
+              },
+              "name": {
+                "description": "Optional human-readable name for the job",
+                "type": "string"
+              },
+              "prompt": {
+                "description": "Agent prompt to run on schedule (required when job_type is 'agent')",
+                "type": "string"
+              },
+              "schedule": {
+                "description": "When to run the job. Exactly one of four forms must be used. Prefer 'after' for relative one-shot reminders.",
+                "oneOf": [
+                  {
+                    "description": "Cron expression schedule (repeating). Example: {\"kind\":\"cron\",\"expr\":\"0 9 * * 1-5\",\"tz\":\"America/New_York\"}",
+                    "properties": {
+                      "expr": {
+                        "description": "Standard 5-field cron expression, e.g. '*/5 * * * *'",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "cron"
+                        ],
+                        "type": "string"
+                      },
+                      "tz": {
+                        "description": "Optional explicit IANA timezone name, e.g. 'America/New_York'. If omitted, the schedule uses the runtime local timezone. For user-facing schedules, pass an explicit IANA timezone.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "expr"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "description": "One-shot schedule at a specific RFC3339 timestamp with explicit Z or offset. Example: {\"kind\":\"at\",\"at\":\"2025-12-31T23:59:00Z\"}",
+                    "properties": {
+                      "at": {
+                        "description": "RFC3339 timestamp with explicit Z or offset, e.g. '2025-12-31T23:59:00Z' or '2025-12-31T18:59:00-05:00'.",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "at"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "description": "One-shot relative delay in seconds. Prefer this for reminders like 'in 10 minutes' so the runtime resolves the live clock. Example: {\"kind\":\"after\",\"after_seconds\":600}",
+                    "properties": {
+                      "after_seconds": {
+                        "description": "Delay from job creation time in seconds, e.g. 600 for 10 minutes",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "kind": {
+                        "enum": [
+                          "after"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "after_seconds"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "description": "Repeating interval schedule in milliseconds. Example: {\"kind\":\"every\",\"every_ms\":3600000} runs every hour.",
+                    "properties": {
+                      "every_ms": {
+                        "description": "Interval in milliseconds, e.g. 3600000 for every hour",
+                        "type": "integer"
+                      },
+                      "kind": {
+                        "enum": [
+                          "every"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "every_ms"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "session_target": {
+                "description": "Agent session context: 'isolated' starts a fresh session each run, 'main' reuses the primary session",
+                "enum": [
+                  "isolated",
+                  "main"
+                ],
+                "type": "string"
+              },
+              "uses_memory": {
+                "default": true,
+                "description": "If true (default), recall and inject memory context before agent job runs. Set to false for stateless digest/report jobs that should not accumulate or consume memory entries.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "schedule"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "List the scheduled cron jobs owned by this agent",
+          "name": "cron_list",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "description": "Remove a cron job by id or name",
+          "name": "cron_remove",
+          "parameters": {
+            "properties": {
+              "job_id": {
+                "description": "ID or name of the cron job to remove. Accepts either the UUID returned by cron_add/cron_list or the human-readable job name (case-insensitive). No need to call cron_list first.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "job_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Patch an existing cron job (schedule, command, prompt, enabled, delivery, model, etc.). Accepts job name or ID — no need to call cron_list first.",
+          "name": "cron_update",
+          "parameters": {
+            "properties": {
+              "approved": {
+                "default": false,
+                "description": "Set true to explicitly approve medium/high-risk shell commands in supervised mode",
+                "type": "boolean"
+              },
+              "job_id": {
+                "description": "ID or name of the cron job to update. Accepts either the UUID returned by cron_add/cron_list or the human-readable job name (case-insensitive). No need to call cron_list first.",
+                "type": "string"
+              },
+              "patch": {
+                "description": "Fields to update. Only include fields you want to change; omitted fields are left as-is.",
+                "properties": {
+                  "allowed_tools": {
+                    "description": "Optional replacement allowlist of tool names for agent jobs",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "command": {
+                    "description": "New shell command for shell jobs, or agent prompt for agent jobs",
+                    "type": "string"
+                  },
+                  "delete_after_run": {
+                    "description": "If true, delete the job automatically after its first successful run",
+                    "type": "boolean"
+                  },
+                  "delivery": {
+                    "description": "Delivery config to send job output to a channel after each run. When provided, mode, channel, and to are all expected.",
+                    "properties": {
+                      "best_effort": {
+                        "description": "If true, a delivery failure does not fail the job itself. Defaults to true.",
+                        "type": "boolean"
+                      },
+                      "channel": {
+                        "description": "Channel to deliver output to. Use '<type>.<alias>' (e.g. 'telegram.work'); a bare type resolves only while that type has one configured instance. Supported types: telegram, discord, slack, mattermost, matrix, qq, whatsapp, webhook, lark, feishu, dingtalk, wechat, signal, email. Unlike cron_add, this patch is never filled in from the current conversation.",
+                        "pattern": "^(telegram|discord|slack|mattermost|matrix|qq|whatsapp|webhook|lark|feishu|dingtalk|wechat|signal|email)(\\.[A-Za-z0-9_-]+)?$",
+                        "type": "string"
+                      },
+                      "mode": {
+                        "description": "'announce' sends output to the specified channel; 'none' disables delivery",
+                        "enum": [
+                          "none",
+                          "announce"
+                        ],
+                        "type": "string"
+                      },
+                      "thread_id": {
+                        "description": "Optional thread/conversation identifier. Used by the webhook channel to route callbacks to the originating conversation; ignored by channels whose threading is implied by `to`.",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "Destination ID: Discord channel ID, Telegram chat ID, Slack channel name, webhook recipient, etc.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "enabled": {
+                    "description": "Enable or disable the job without deleting it",
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "description": "Model override for agent jobs, e.g. 'x-ai/grok-4-1-fast'",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "New human-readable name for the job",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "New agent prompt (for agent jobs)",
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "description": "New schedule for the job. Exactly one of three forms must be used.",
+                    "oneOf": [
+                      {
+                        "description": "Cron expression schedule (repeating). Example: {\"kind\":\"cron\",\"expr\":\"0 9 * * 1-5\",\"tz\":\"America/New_York\"}",
+                        "properties": {
+                          "expr": {
+                            "description": "Standard 5-field cron expression, e.g. '*/5 * * * *'",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "cron"
+                            ],
+                            "type": "string"
+                          },
+                          "tz": {
+                            "description": "Optional explicit IANA timezone name, e.g. 'America/New_York'. If omitted, the schedule uses the runtime local timezone. For user-facing schedules, pass an explicit IANA timezone.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "expr"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "description": "One-shot schedule at a specific RFC3339 timestamp with explicit Z or offset. Example: {\"kind\":\"at\",\"at\":\"2025-12-31T23:59:00Z\"}",
+                        "properties": {
+                          "at": {
+                            "description": "RFC3339 timestamp with explicit Z or offset, e.g. '2025-12-31T23:59:00Z' or '2025-12-31T18:59:00-05:00'.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "at"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Repeating interval schedule in milliseconds. Example: {\"kind\":\"every\",\"every_ms\":3600000} runs every hour.",
+                        "properties": {
+                          "every_ms": {
+                            "description": "Interval in milliseconds, e.g. 3600000 for every hour",
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": [
+                              "every"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "every_ms"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "session_target": {
+                    "description": "Agent session context: 'isolated' starts fresh each run, 'main' reuses the primary session",
+                    "enum": [
+                      "isolated",
+                      "main"
+                    ],
+                    "type": "string"
+                  },
+                  "uses_memory": {
+                    "default": true,
+                    "description": "If true (default), recall and inject memory context before agent job runs. Set to false for stateless digest/report jobs.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "job_id",
+              "patch"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Force-run a cron job immediately and record run history",
+          "name": "cron_run",
+          "parameters": {
+            "properties": {
+              "approved": {
+                "default": false,
+                "description": "Set true to explicitly approve medium/high-risk shell commands in supervised mode",
+                "type": "boolean"
+              },
+              "job_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "job_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "List recent run history for a cron job",
+          "name": "cron_runs",
+          "parameters": {
+            "properties": {
+              "job_id": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "job_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Store a fact, preference, or note in long-term memory. Use category 'core' for permanent facts, 'daily' for session notes, 'conversation' for chat context, or a custom category name.",
+          "name": "memory_store",
+          "parameters": {
+            "properties": {
+              "category": {
+                "description": "Memory category: 'core' (permanent), 'daily' (session), 'conversation' (chat), or a custom category name. Defaults to 'core'.",
+                "type": "string"
+              },
+              "content": {
+                "description": "The information to remember",
+                "type": "string"
+              },
+              "key": {
+                "description": "Unique key for this memory (e.g. 'user_lang', 'project_stack')",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Search long-term memory for relevant facts, preferences, or context. Returns scored results ranked by relevance. Supports keyword search, recent recall with omitted query or bare '*', time-only query (since/until), or both.",
+          "name": "memory_recall",
+          "parameters": {
+            "properties": {
+              "limit": {
+                "description": "Max results to return (default: 5)",
+                "type": "integer"
+              },
+              "query": {
+                "description": "Keywords or phrase to search for in memory. Omit or pass bare '*' to return recent memories; non-bare wildcard terms remain keyword searches.",
+                "type": "string"
+              },
+              "search_mode": {
+                "description": "Search strategy: bm25 (keyword), embedding (semantic), or hybrid (both). Defaults to config value.",
+                "enum": [
+                  "bm25",
+                  "embedding",
+                  "hybrid"
+                ],
+                "type": "string"
+              },
+              "since": {
+                "description": "Filter memories created at or after this time (RFC 3339, e.g. 2025-03-01T00:00:00Z)",
+                "type": "string"
+              },
+              "until": {
+                "description": "Filter memories created at or before this time (RFC 3339)",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Remove a memory by key. Use to delete outdated facts or sensitive data. Returns whether the memory was found and removed.",
+          "name": "memory_forget",
+          "parameters": {
+            "properties": {
+              "key": {
+                "description": "The key of the memory to forget",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Export visible memories as a JSON array for GDPR Art. 20 data portability. Supports filtering by namespace, session, category, and time range. Returns a structured, machine-readable JSON array of entries that pass the active memory read policy.",
+          "name": "memory_export",
+          "parameters": {
+            "properties": {
+              "category": {
+                "description": "Filter by category: core, daily, conversation, or a custom name.",
+                "type": "string"
+              },
+              "namespace": {
+                "description": "Filter by namespace (agent/context isolation boundary).",
+                "type": "string"
+              },
+              "session_id": {
+                "description": "Filter by session ID.",
+                "type": "string"
+              },
+              "since": {
+                "description": "RFC 3339 lower bound (inclusive) on created_at. Example: 2025-01-01T00:00:00Z",
+                "type": "string"
+              },
+              "until": {
+                "description": "RFC 3339 upper bound (inclusive) on created_at. Example: 2025-12-31T23:59:59Z",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Remove all memories in a namespace or session. Use to bulk-delete per-tenant or per-conversation data. Returns the number of deleted entries. WARNING: This operation cannot be undone.",
+          "name": "memory_purge",
+          "parameters": {
+            "minProperties": 1,
+            "properties": {
+              "namespace": {
+                "description": "The namespace to purge. Deletes all memories whose namespace field equals this value.",
+                "type": "string"
+              },
+              "session_id": {
+                "description": "The session ID to purge. Deletes all memories in this session.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Manage scheduled shell-only tasks. Actions: create/add/once/list/get/cancel/remove/pause/resume. WARNING: This tool creates shell jobs whose output is only logged, NOT delivered to any channel. To send a scheduled message to Discord/Telegram/Slack/Matrix, use the cron_add tool with job_type='agent' and a delivery config like {\"mode\":\"announce\",\"channel\":\"discord\",\"to\":\"<channel_id>\"}.",
+          "name": "schedule",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Action to perform",
+                "enum": [
+                  "create",
+                  "add",
+                  "once",
+                  "list",
+                  "get",
+                  "cancel",
+                  "remove",
+                  "pause",
+                  "resume"
+                ],
+                "type": "string"
+              },
+              "approved": {
+                "default": false,
+                "description": "Set true to explicitly approve medium/high-risk shell commands in supervised mode",
+                "type": "boolean"
+              },
+              "command": {
+                "description": "Shell command to execute. Required for create/add/once.",
+                "type": "string"
+              },
+              "delay": {
+                "description": "Delay for one-shot tasks (e.g. '30m', '2h', '1d').",
+                "type": "string"
+              },
+              "expression": {
+                "description": "Cron expression for recurring tasks (e.g. '*/5 * * * *').",
+                "type": "string"
+              },
+              "id": {
+                "description": "Task ID. Required for get/cancel/remove/pause/resume.",
+                "type": "string"
+              },
+              "run_at": {
+                "description": "Absolute RFC3339 time for one-shot tasks (e.g. '2030-01-01T00:00:00Z').",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Spawn an ephemeral SubAgent that inherits this agent's identity, security policy, and memory allowlist. The SubAgent runs the supplied prompt to completion under the parent's permissions envelope and returns its response. Use for focused subtasks (research lookup, multi-step reasoning, etc.) that should not pollute this agent's main conversation history. Cost-aware: each SubAgent run is a full agent loop and consumes provider tokens.",
+          "name": "spawn_subagent",
+          "parameters": {
+            "properties": {
+              "prompt": {
+                "description": "The task or question for the SubAgent. Be specific and self-contained — the SubAgent does not see this conversation's history.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Send a message to a peer agent or external peer (human, external bot) on a shared channel. The target must be a member of a peer group both this agent and the target agree on (or an external peer listed on the shared group's `external_peers`). Cross-agent sends to non-peers are rejected at the tool boundary; the channel send only happens after the peer-set check passes. Use the current channel ref unless the user explicitly names another allowed channel. Do not pass peer group names as the `channel` parameter.",
+          "name": "send_message_to_peer",
+          "param_domains": {
+            "channel": "channel_refs",
+            "target": "peer_targets"
+          },
+          "parameters": {
+            "properties": {
+              "channel": {
+                "description": "Channel ref to deliver on (e.g. 'telegram.prod'). Must be one of the agent's configured channels and a channel the target peer also listens on.",
+                "type": "string"
+              },
+              "message": {
+                "description": "The message body to deliver.",
+                "type": "string"
+              },
+              "target": {
+                "description": "Recipient identifier — a peer agent's alias or an external peer's username (e.g. '@operator').",
+                "type": "string"
+              }
+            },
+            "required": [
+              "channel",
+              "target",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Manage default model settings, scenario-based model_provider/model routes, classification rules, and aliased agent profiles",
+          "name": "model_routing_config",
+          "parameters": {
+            "additionalProperties": false,
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "upsert_scenario"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "properties": {
+              "action": {
+                "default": "get",
+                "enum": [
+                  "get",
+                  "list_hints",
+                  "set_default",
+                  "upsert_scenario",
+                  "remove_scenario",
+                  "upsert_agent",
+                  "remove_agent"
+                ],
+                "type": "string"
+              },
+              "agentic": {
+                "description": "Enable tool-call loop mode for aliased agent. Omit to preserve the current value. An explicit update isolates an existing agent's runtime profile before mutation.",
+                "type": "boolean"
+              },
+              "allowed_tools": {
+                "description": "Risk-profile tool allowlist. Omit to leave the current value and profile reference unchanged; null or [] clears to unrestricted; a nonempty array is the explicit allowlist. An explicit update isolates an existing agent's risk profile before mutation. Use deny_all_tools for an explicit deny-all.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "api_key": {
+                "description": "Optional API key override for scenario route or aliased agent",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "classification_enabled": {
+                "description": "When true, upsert classification rule for this hint; false removes it",
+                "type": "boolean"
+              },
+              "delegate_same_risk_profile": {
+                "description": "Auto-allow delegation to same-risk-profile peers (default true). Set false to restrict reach to the explicit delegates list.",
+                "type": "boolean"
+              },
+              "delegates": {
+                "description": "Explicit delegate roster. Accepts a comma-separated string, string array, or objects with {agent, mode}; mode is bounded or independent.",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "agent": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "mode": {
+                              "default": "bounded",
+                              "enum": [
+                                "bounded",
+                                "independent"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agent"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "deny_all_tools": {
+                "description": "Explicit deny-all for the agent's isolated risk profile: no tool may be called. Cannot be combined with a nonempty allowed_tools.",
+                "type": "boolean"
+              },
+              "hint": {
+                "description": "Scenario hint name (for example: conversation, coding, reasoning). Required and nonblank for upsert_scenario.",
+                "type": "string"
+              },
+              "keywords": {
+                "description": "Classification keywords for upsert_scenario (string or string array)",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "max_depth": {
+                "description": "Delegate max recursion depth. Omit to preserve the current value; null restores the compatibility default of 3. An explicit update isolates an existing agent's runtime profile before mutation.",
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_iterations": {
+                "description": "Maximum tool-call iterations for agentic delegate mode. Omit to preserve the current value; null restores the compatibility default of 10. An explicit update isolates an existing agent's runtime profile before mutation.",
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_length": {
+                "description": "Optional maximum message length matcher",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_length": {
+                "description": "Optional minimum message length matcher",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "model": {
+                "description": "Model for set_default/upsert_scenario or bare-family upsert_agent; omitted when upsert_agent reuses an existing dotted provider ref. Required and nonblank for upsert_scenario.",
+                "type": "string"
+              },
+              "model_provider": {
+                "description": "ModelProvider for set_default/upsert_scenario/upsert_agent. Required and nonblank for upsert_scenario.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Aliased agent name for upsert_agent/remove_agent",
+                "type": "string"
+              },
+              "patterns": {
+                "description": "Classification literal patterns for upsert_scenario (string or string array)",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "priority": {
+                "description": "Classification priority (higher runs first)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "remove_classification": {
+                "description": "When remove_scenario, whether to remove matching classification rule (default true)",
+                "type": "boolean"
+              },
+              "temperature": {
+                "description": "Optional temperature override (0.0-2.0)",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "then": {
+              "properties": {
+                "hint": {
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "model": {
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "model_provider": {
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hint",
+                "model_provider",
+                "model"
+              ]
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Request a runtime model switch using a configured provider profile plus provider-local model. Use 'get' to see the pending switch, 'list_model_providers' to see provider families, 'list_models' to see common models for a provider profile, or 'set' with a dotted provider profile ref such as 'openai.default'. The switch is runtime/session state and does not write config.",
+          "name": "model_switch",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Action to perform: get pending switch state, set a runtime provider-profile/model switch, list available provider families, or list common models for a provider profile",
+                "enum": [
+                  "get",
+                  "set",
+                  "list_model_providers",
+                  "list_models"
+                ],
+                "type": "string"
+              },
+              "model": {
+                "description": "Model ID (e.g., 'gpt-4o', 'claude-sonnet-4-6'). Required for 'set' action.",
+                "type": "string"
+              },
+              "model_provider": {
+                "description": "Dotted provider profile reference (e.g., 'openai.default', 'anthropic.sonnet', 'ollama.local'). Required for 'set' and 'list_models' actions.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Manage ZeroClaw proxy settings (scope: environment | zeroclaw | services), including runtime and process env application",
+          "name": "proxy_config",
+          "parameters": {
+            "properties": {
+              "action": {
+                "default": "get",
+                "enum": [
+                  "get",
+                  "set",
+                  "disable",
+                  "list_services",
+                  "apply_env",
+                  "clear_env"
+                ],
+                "type": "string"
+              },
+              "all_proxy": {
+                "description": "Fallback proxy URL for all protocols",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clear_env": {
+                "description": "When action=disable, clear process proxy environment variables",
+                "type": "boolean"
+              },
+              "enabled": {
+                "description": "Enable or disable proxy",
+                "type": "boolean"
+              },
+              "http_proxy": {
+                "description": "HTTP proxy URL",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "https_proxy": {
+                "description": "HTTPS proxy URL",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "no_proxy": {
+                "description": "Comma-separated string or array of NO_PROXY entries",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "scope": {
+                "description": "Proxy scope: environment | zeroclaw | services",
+                "type": "string"
+              },
+              "services": {
+                "description": "Comma-separated string or array of service selectors used when scope=services",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Perform structured Git operations (status, diff, log, branch, commit, add, checkout, stash, worktree). Provides parsed JSON output and integrates with security policy for autonomy controls.",
+          "name": "git_operations",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Stash action (for 'stash' operation)",
+                "enum": [
+                  "push",
+                  "pop",
+                  "list",
+                  "drop"
+                ],
+                "type": "string"
+              },
+              "branch": {
+                "description": "Branch name for the 'checkout' operation or 'worktree add' subcommand",
+                "type": "string"
+              },
+              "cached": {
+                "description": "Show staged changes (for 'diff' operation)",
+                "type": "boolean"
+              },
+              "files": {
+                "description": "File or path to diff (for 'diff' operation, default: '.')",
+                "type": "string"
+              },
+              "include_untracked": {
+                "description": "For 'stash push': also stash untracked files (-u). Without this, `git stash push` only touches tracked files.",
+                "type": "boolean"
+              },
+              "index": {
+                "description": "Stash index (for 'stash' with 'drop' action)",
+                "type": "integer"
+              },
+              "keep_index": {
+                "description": "For 'stash push': preserve staged changes in the working tree after stashing — only unstaged changes go into the stash.",
+                "type": "boolean"
+              },
+              "limit": {
+                "description": "Number of log entries (for 'log' operation, default: 10)",
+                "type": "integer"
+              },
+              "message": {
+                "description": "Commit message (for 'commit' operation); stash message (for 'stash push', defaults to 'auto-stash')",
+                "type": "string"
+              },
+              "operation": {
+                "description": "Git operation to perform",
+                "enum": [
+                  "status",
+                  "diff",
+                  "log",
+                  "branch",
+                  "commit",
+                  "add",
+                  "checkout",
+                  "stash",
+                  "worktree"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "description": "Optional repository path authorized by the agent's workspace policy. Defaults to workspace root.",
+                "type": "string"
+              },
+              "paths": {
+                "description": "Space-separated file paths. For 'add', files to stage. For 'stash push', pathspecs to scope the stash to — without this, the entire working tree is stashed.",
+                "type": "string"
+              },
+              "subcommand": {
+                "description": "Worktree subcommand",
+                "enum": [
+                  "list",
+                  "add",
+                  "remove",
+                  "prune"
+                ],
+                "type": "string"
+              },
+              "worktree_path": {
+                "description": "Filesystem path for the worktree (for 'worktree add' and 'worktree remove' subcommands). Relative paths resolve under the workspace; absolute paths must stay inside the workspace or configured allowed roots.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Perform arithmetic and statistical calculations. Supports 25 functions: add, subtract, divide, multiply, pow, sqrt, abs, modulo, round, log, ln, exp, factorial, sum, average, median, mode, min, max, range, variance, stdev, percentile, count, percentage_change, clamp. Use this tool whenever you need to compute a numeric result instead of guessing.",
+          "name": "calculator",
+          "output": {
+            "properties": {
+              "result": {
+                "description": "Computed value: a number for numeric results, a string for multi-value results (e.g. mode ties)"
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "type": "object"
+          },
+          "parameters": {
+            "properties": {
+              "a": {
+                "description": "First operand. Required for: pow, modulo, percentage_change.",
+                "type": "number"
+              },
+              "b": {
+                "description": "Second operand. Required for: pow, modulo, percentage_change.",
+                "type": "number"
+              },
+              "base": {
+                "description": "Logarithm base (default: 10). Optional for: log.",
+                "type": "number"
+              },
+              "decimals": {
+                "description": "Number of decimal places for rounding. Required for: round.",
+                "type": "integer"
+              },
+              "function": {
+                "description": "Calculation to perform. Arithmetic: add(values), subtract(values), divide(values), multiply(values), pow(a,b), sqrt(x), abs(x), modulo(a,b), round(x,decimals). Logarithmic/exponential: log(x,base?), ln(x), exp(x), factorial(x). Aggregation: sum(values), average(values), count(values), min(values), max(values), range(values). Statistics: median(values), mode(values), variance(values), stdev(values), percentile(values,p). Utility: percentage_change(a,b), clamp(x,min_val,max_val).",
+                "enum": [
+                  "add",
+                  "subtract",
+                  "divide",
+                  "multiply",
+                  "pow",
+                  "sqrt",
+                  "abs",
+                  "modulo",
+                  "round",
+                  "log",
+                  "ln",
+                  "exp",
+                  "factorial",
+                  "sum",
+                  "average",
+                  "median",
+                  "mode",
+                  "min",
+                  "max",
+                  "range",
+                  "variance",
+                  "stdev",
+                  "percentile",
+                  "count",
+                  "percentage_change",
+                  "clamp"
+                ],
+                "type": "string"
+              },
+              "max_val": {
+                "description": "Maximum bound. Required for: clamp.",
+                "type": "number"
+              },
+              "min_val": {
+                "description": "Minimum bound. Required for: clamp.",
+                "type": "number"
+              },
+              "p": {
+                "description": "Percentile rank (0-100). Required for: percentile.",
+                "type": "integer"
+              },
+              "values": {
+                "description": "Array of numeric values. Required for: add, subtract, divide, multiply, sum, average, median, mode, min, max, range, variance, stdev, percentile, count.",
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "x": {
+                "description": "Input number. Required for: sqrt, abs, exp, ln, log, factorial.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "function"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Push rendered content (HTML, SVG, Markdown) to a live web canvas that users can see in real-time. Actions: render (push content), snapshot (get current content), clear (reset canvas), eval (evaluate JS expression in canvas context). Each canvas is identified by a canvas_id string.",
+          "name": "canvas",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Action to perform on the canvas.",
+                "enum": [
+                  "render",
+                  "snapshot",
+                  "clear",
+                  "eval"
+                ],
+                "type": "string"
+              },
+              "canvas_id": {
+                "description": "Unique identifier for the canvas. Defaults to 'default'.",
+                "type": "string"
+              },
+              "content": {
+                "description": "Content to render (for render action).",
+                "type": "string"
+              },
+              "content_type": {
+                "description": "Content type for render action: html, svg, markdown, or text.",
+                "enum": [
+                  "html",
+                  "svg",
+                  "markdown",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "expression": {
+                "description": "JavaScript expression to evaluate (for eval action). The result is returned as text. Evaluated client-side in the canvas iframe.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Render a live task tracker for the current work. Call this with the COMPLETE current todo list every time — the new list wholly replaces the previous one. Each todo has `content` (imperative description), `status` (pending, in_progress, or completed), and optionally `priority` (high, medium, low) and `activeForm` (present-continuous label shown while in_progress). Keep exactly one item in_progress at a time. Pass an empty list to clear the tracker.",
+          "name": "TodoWrite",
+          "parameters": {
+            "properties": {
+              "todos": {
+                "description": "The complete current todo list (whole-list replace).",
+                "items": {
+                  "properties": {
+                    "activeForm": {
+                      "description": "Present-continuous label shown while in_progress",
+                      "type": "string"
+                    },
+                    "content": {
+                      "description": "Imperative task description",
+                      "type": "string"
+                    },
+                    "priority": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "todos"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Run a prompt through an LLM with no tool access and return the response. Optionally validates the output against a JSON Schema. Ideal for structured data extraction, classification, summarization, and transformation tasks.",
+          "name": "llm_task",
+          "parameters": {
+            "properties": {
+              "model": {
+                "description": "Optional model override (e.g. 'anthropic/claude-sonnet-4-6'). Defaults to the configured default model.",
+                "type": "string"
+              },
+              "prompt": {
+                "description": "The prompt to send to the LLM.",
+                "type": "string"
+              },
+              "schema": {
+                "description": "Optional JSON Schema to validate the LLM response against. When provided, the LLM is instructed to return valid JSON matching this schema.",
+                "type": "object"
+              },
+              "temperature": {
+                "description": "Optional temperature override (0.0-2.0). Defaults to the configured default temperature.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Read the full source file for an available skill by name. Use this when its prompt entry says the instructions load on demand.",
+          "name": "read_skill",
+          "parameters": {
+            "properties": {
+              "name": {
+                "description": "The skill name exactly as listed in <available_skills>.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Create or update skills: reusable procedures for recurring tasks, stored as skills/<slug>/SKILL.md. Actions: `create` (new skill; `content` is the full SKILL.md with YAML front-matter whose `name` equals the slug and a one-line `description`), `patch` (change SKILL.md: prefer a targeted edit with `old_string` + `new_string`; or pass the full new file as `content`), `write_file` (add a file under references/, templates/, or scripts/), `archive` (move the skill to .archive/), `restore` (undo: bring back the previous SKILL.md version, or the named `version`). Every overwrite keeps the previous version under skills/.history/<slug>/. Slugs are short lowercase kebab-case names for the class of task, not for one request. Never put secrets, credentials or personal data in a skill.",
+          "name": "skill_manage",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "description": "Which mutation to perform.",
+                "enum": [
+                  "create",
+                  "patch",
+                  "write_file",
+                  "archive",
+                  "restore"
+                ],
+                "type": "string"
+              },
+              "content": {
+                "description": "For `create`, or a full rewrite with `patch`: the whole SKILL.md (YAML front-matter + Markdown). For `write_file`: file contents.",
+                "type": "string"
+              },
+              "file_path": {
+                "description": "For `write_file` only: relative path starting with `references/`, `templates/`, or `scripts/`.",
+                "type": "string"
+              },
+              "new_string": {
+                "description": "For a targeted `patch`: replacement text (empty deletes the match).",
+                "type": "string"
+              },
+              "old_string": {
+                "description": "For a targeted `patch`: exact text in SKILL.md to replace. Must match once unless `replace_all` is true.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Short human-readable reason recorded in the skill's audit trail.",
+                "type": "string"
+              },
+              "replace_all": {
+                "description": "For a targeted `patch`: replace every occurrence of `old_string`.",
+                "type": "boolean"
+              },
+              "slug": {
+                "description": "Skill slug (kebab-case directory name under skills/).",
+                "type": "string"
+              },
+              "version": {
+                "description": "For `restore` only: a saved version file name from skills/.history/<slug>/. Default: the most recent one.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "slug"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Make HTTP requests to external APIs. Supports GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS methods. Security constraints: allowlist-only domains, local/private hosts blocked unless explicitly configured, configurable timeout and response size limits.",
+          "name": "http_request",
+          "output": {
+            "properties": {
+              "body": {
+                "description": "Response body: parsed JSON when the body is JSON, raw string otherwise"
+              },
+              "headers": {
+                "description": "Response headers (sensitive values redacted)",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Canonical status reason",
+                "type": "string"
+              },
+              "status": {
+                "description": "HTTP status code",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "reason",
+              "headers",
+              "body"
+            ],
+            "type": "object"
+          },
+          "parameters": {
+            "properties": {
+              "auth_secret": {
+                "description": "Name of a secret in [http_request.secrets] to send as the Authorization header. Secret entries may be literal, encrypted, or environment-backed as ${ENV_VAR}. Overrides any literal Authorization header.",
+                "type": "string"
+              },
+              "body": {
+                "description": "Optional request body (for POST, PUT, PATCH requests)",
+                "type": "string"
+              },
+              "headers": {
+                "default": {},
+                "description": "Optional HTTP headers as key-value pairs. Use auth_secret for Authorization values that should come from config secrets.",
+                "type": "object"
+              },
+              "method": {
+                "default": "GET",
+                "description": "HTTP method (GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS)",
+                "type": "string"
+              },
+              "url": {
+                "description": "HTTP or HTTPS URL to request",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Fetch a web page and return its content as clean plain text. HTML pages are automatically converted to readable text. JSON and plain text responses are returned as-is. Only GET requests; follows same-host redirects and rejects cross-host redirects. Falls back to Firecrawl for JS-heavy/bot-blocked sites (if enabled). Security: allowlist-only domains, no local/private hosts.",
+          "name": "web_fetch",
+          "parameters": {
+            "properties": {
+              "url": {
+                "description": "The HTTP or HTTPS URL to fetch",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Create, list, verify, and restore shared data directory backups",
+          "name": "backup",
+          "parameters": {
+            "properties": {
+              "backup_name": {
+                "description": "Name of backup (for verify/restore)",
+                "type": "string"
+              },
+              "command": {
+                "description": "Backup command to execute",
+                "enum": [
+                  "create",
+                  "list",
+                  "verify",
+                  "restore"
+                ],
+                "type": "string"
+              },
+              "confirm": {
+                "description": "Confirm restore (required for actual restore, default false)",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Read image file metadata (format, dimensions, size). The image is also made available to vision-capable models via an inline image marker.",
+          "name": "image_info",
+          "parameters": {
+            "properties": {
+              "path": {
+                "description": "Path to the image file (absolute or relative to workspace)",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Return the session key and metadata for the session this agent is currently running in.",
+          "name": "sessions_current",
+          "parameters": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "description": "List all active conversation sessions with their channel, last activity time, and message count.",
+          "name": "sessions_list",
+          "parameters": {
+            "properties": {
+              "limit": {
+                "description": "Max sessions to return (default: 50)",
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "description": "Read the message history of a specific session by its session ID. Returns the last N messages.",
+          "name": "sessions_history",
+          "parameters": {
+            "properties": {
+              "limit": {
+                "description": "Max messages to return, from most recent (default: 20)",
+                "type": "integer"
+              },
+              "session_id": {
+                "description": "The session ID to read history from (e.g. telegram__user123)",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Deprecated legacy compatibility tool. Appends content to an existing Chat session's conversation history as an ordinary 'user' message. This does not notify or run the session and is not live message delivery. Use send_message_to_peer for agent-to-agent messaging.",
+          "name": "sessions_send",
+          "parameters": {
+            "properties": {
+              "message": {
+                "description": "Legacy content to append as an ordinary 'user' message; this does not notify or run the session.",
+                "type": "string"
+              },
+              "session_id": {
+                "description": "The existing Chat session ID whose legacy history should be appended (for example, telegram__user123). Gateway dashboard sessions may be addressed by their dashboard ID or by gw_<id>.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Create a poll in a messaging channel. Channels that support native polls get a native poll card; the rest get a numbered text message with emoji reactions for voting. On ACP channels that advertise elicitation.form, the tool blocks until the user picks and returns a JSON-encoded result string with keys `question`, `answer` (or `answers` for multi-select), and `channel`; otherwise it returns a human-readable confirmation string.",
+          "name": "poll",
+          "parameters": {
+            "properties": {
+              "channel": {
+                "description": "Target channel name. Defaults to the first available channel if omitted.",
+                "type": "string"
+              },
+              "duration_minutes": {
+                "description": "Poll duration in minutes (default: 60)",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "multi_select": {
+                "description": "Allow multiple selections (default: false)",
+                "type": "boolean"
+              },
+              "options": {
+                "description": "Poll answer options (2-10 items)",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 2,
+                "type": "array"
+              },
+              "question": {
+                "description": "The poll question",
+                "type": "string"
+              },
+              "recipient": {
+                "description": "Recipient/chat identifier within the channel (e.g., chat_id for Telegram, channel_id for Slack)",
+                "type": "string"
+              },
+              "vote_reply": {
+                "description": "What happens when someone votes, on channels with native polls. 'ignore' (default) records votes silently, for polls that only gather opinions. 'in_chat' answers each voter where the poll was posted. 'direct' answers each voter privately, for a poll that opens a conversation such as taking an order.",
+                "enum": [
+                  "ignore",
+                  "in_chat",
+                  "direct"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Add or remove an emoji reaction on a message in any active channel. Provide the channel name (e.g. 'discord', 'slack'), the platform channel ID, the platform message ID, and the emoji (Unicode character or platform shortcode).",
+          "name": "reaction",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Whether to add or remove the reaction (default: 'add')",
+                "enum": [
+                  "add",
+                  "remove"
+                ],
+                "type": "string"
+              },
+              "channel": {
+                "description": "Name of the channel to react in (e.g. 'discord', 'slack', 'telegram')",
+                "type": "string"
+              },
+              "channel_id": {
+                "description": "Platform-specific channel/conversation identifier (e.g. Discord channel snowflake, Slack channel ID)",
+                "type": "string"
+              },
+              "emoji": {
+                "description": "Emoji to react with (Unicode character or platform shortcode)",
+                "type": "string"
+              },
+              "message_id": {
+                "description": "Platform-scoped message identifier to react to",
+                "type": "string"
+              }
+            },
+            "required": [
+              "channel",
+              "channel_id",
+              "message_id",
+              "emoji"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Operate on a git forge (GitHub/Gitea) through the git channel. Actions: 'describe' returns the resource/action grid and endpoint shapes; a typed call takes {resource, action, repo, ...} for milestone/label/issue/pull/review/reviewer/comment (validated beyond a bare 2xx); 'raw' takes {method, path, body} for any endpoint not yet typed. Call 'describe' first when unsure. Names the git channel by its channel key (default 'git').",
+          "name": "git_forge",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "'describe', 'raw', or a resource action (list/read/create/update/delete/add/remove/close/files/merge/request)",
+                "type": "string"
+              },
+              "base": {
+                "description": "pull.create/update: target branch",
+                "type": "string"
+              },
+              "body": {
+                "description": "Text body for pull/issue/comment/review, or raw JSON payload for action=raw"
+              },
+              "channel": {
+                "description": "Git channel key to route through (default 'git')",
+                "type": "string"
+              },
+              "color": {
+                "description": "label.create/update: 6-hex color without '#'",
+                "type": "string"
+              },
+              "comment_id": {
+                "description": "comment.delete: id of the comment to remove",
+                "type": "integer"
+              },
+              "commit_message": {
+                "description": "pull.merge: squash/merge commit body",
+                "type": "string"
+              },
+              "commit_title": {
+                "description": "pull.merge: squash/merge commit subject",
+                "type": "string"
+              },
+              "description": {
+                "description": "Description for milestone/label create/update",
+                "type": "string"
+              },
+              "draft": {
+                "description": "pull.create: open as draft",
+                "type": "boolean"
+              },
+              "event": {
+                "description": "review.create: APPROVE|REQUEST_CHANGES|COMMENT",
+                "type": "string"
+              },
+              "head": {
+                "description": "pull.create: source branch (or owner:branch for a fork head)",
+                "type": "string"
+              },
+              "labels": {
+                "description": "label.add: names to attach; pull/issue.list: filter by label",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "merge_method": {
+                "description": "pull.merge: merge|squash|rebase",
+                "type": "string"
+              },
+              "method": {
+                "description": "raw only: HTTP verb GET|POST|PATCH|PUT|DELETE",
+                "type": "string"
+              },
+              "milestone": {
+                "description": "issue.update: numeric milestone id to set (a PR number is a valid issue number)",
+                "type": "integer"
+              },
+              "name": {
+                "description": "Label name for label.create/update/delete/remove; new_name renames",
+                "type": "string"
+              },
+              "new_name": {
+                "description": "label.update: rename the label to this",
+                "type": "string"
+              },
+              "number": {
+                "description": "Issue or PR number (for item-scoped actions)",
+                "type": "integer"
+              },
+              "page": {
+                "description": "list actions: 1-based page number; increment until a short page to exhaust results",
+                "type": "integer"
+              },
+              "path": {
+                "description": "raw only: provider-relative path, e.g. repos/owner/repo/issues/12",
+                "type": "string"
+              },
+              "per_page": {
+                "description": "list actions: page size (max 100)",
+                "type": "integer"
+              },
+              "repo": {
+                "description": "Target repository as 'owner/repo'",
+                "type": "string"
+              },
+              "resource": {
+                "description": "Resource for a typed call: milestone|label|issue|pull|review|reviewer|comment",
+                "type": "string"
+              },
+              "reviewers": {
+                "description": "reviewer.request/remove: reviewer logins",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "state": {
+                "description": "open|closed; filters list actions or sets state on update",
+                "type": "string"
+              },
+              "title": {
+                "description": "Title for pull.create, issue/milestone create/update",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Create rooms and invite users through an active channel. Provide a channel key such as 'matrix.default', action 'create_room' or 'invite_user', and the action-specific room fields.",
+          "name": "channel_room",
+          "parameters": {
+            "properties": {
+              "action": {
+                "description": "Room-management action to perform.",
+                "enum": [
+                  "create_room",
+                  "invite_user"
+                ],
+                "type": "string"
+              },
+              "channel": {
+                "description": "Active channel key such as 'matrix.default'.",
+                "type": "string"
+              },
+              "encryption": {
+                "description": "Whether to request room encryption during create_room.",
+                "type": "boolean"
+              },
+              "invites": {
+                "description": "Optional user IDs to invite while creating the room.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "Optional room name for create_room.",
+                "type": "string"
+              },
+              "room_id": {
+                "description": "Existing room ID for invite_user.",
+                "type": "string"
+              },
+              "topic": {
+                "description": "Optional room topic for create_room.",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "User ID to invite for invite_user.",
+                "type": "string"
+              },
+              "visibility": {
+                "description": "Optional room visibility for create_room.",
+                "enum": [
+                  "private",
+                  "public"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "channel"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Ask the user a question and wait for their response. Sends the question to a messaging channel and blocks until the user replies or the timeout expires. Optionally provide choices for structured responses.",
+          "name": "ask_user",
+          "parameters": {
+            "properties": {
+              "channel": {
+                "description": "Target channel name. Defaults to the first available channel if omitted.",
+                "type": "string"
+              },
+              "choices": {
+                "description": "Optional list of choices (renders as buttons on Telegram, numbered list on CLI)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "question": {
+                "description": "The question to ask the user",
+                "type": "string"
+              },
+              "timeout_secs": {
+                "description": "Seconds to wait for a response (default: 300)",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Send a message immediately to a configured channel peer. Both `target` and a non-empty `body` are required: this task has no active channel reply to redirect. Sending starts or resumes the recipient's conversation; no inbound message is required. The target must be a channel alias or a peer group the active agent belongs to. `modality` defaults to the peer group's output modality.",
+          "name": "send_via",
+          "parameters": {
+            "properties": {
+              "body": {
+                "description": "Required non-empty message content to send immediately.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "modality": {
+                "description": "Delivery modality. Omit to inherit from the peer group's output_modality.",
+                "enum": [
+                  "text",
+                  "voice"
+                ],
+                "type": "string"
+              },
+              "target": {
+                "description": "Required destination: a configured channel alias or authorized peer group.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "body"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Escalate a situation to a human operator with urgency routing. Sends a structured message to the active channel. High/critical urgency also notifies any channels listed in `[escalation] alert_channels`, which additionally serve as a fallback when the active channel cannot deliver. Optionally blocks to wait for a human response.",
+          "name": "escalate_to_human",
+          "parameters": {
+            "properties": {
+              "channel": {
+                "description": "Channel to escalate on. Defaults to the channel this conversation is happening on.",
+                "type": "string"
+              },
+              "context": {
+                "description": "Detailed context for the human",
+                "type": "string"
+              },
+              "summary": {
+                "description": "One-line escalation summary",
+                "type": "string"
+              },
+              "timeout_secs": {
+                "description": "Seconds to wait for a response when wait_for_response is true (default: 600)",
+                "type": "integer"
+              },
+              "urgency": {
+                "description": "Urgency level (default: medium). high/critical also notifies alert_channels.",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              "wait_for_response": {
+                "description": "Block and return the human's reply (default: false)",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Delegate a subtask to a specialized agent. Use when: a task benefits from a different model (e.g. fast summarization, deep reasoning, code generation). The sub-agent runs a single prompt by default; a target whose runtime profile is agentic can iterate with a filtered tool-call loop. Supports background execution (returns a task_id immediately), batched background waits (await_sessions), and parallel execution (runs multiple agents concurrently). Bounded sub-agents receive the delegate tool only when their risk profile's delegation_policy allows it; independent targets assemble their own tools.",
+          "name": "delegate",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "default": "delegate",
+                "description": "Action to perform. Default: 'delegate'. Use 'check_result' to retrieve a background task result (a running task reports a bounded 'progress' object: last activity, model calls, last and recent tools, elapsed time and budget), 'await_sessions' to wait for multiple background results, 'list_results' to list all background tasks, 'cancel_task' to cancel a running background task.",
+                "enum": [
+                  "delegate",
+                  "check_result",
+                  "list_results",
+                  "cancel_task",
+                  "await_sessions"
+                ],
+                "type": "string"
+              },
+              "agent": {
+                "description": "Name of the agent to delegate to. Available: (none configured)",
+                "minLength": 1,
+                "type": "string"
+              },
+              "background": {
+                "default": false,
+                "description": "When true, the sub-agent runs in a background tokio task and returns a task_id immediately. Results are stored to workspace/delegate_results/{task_id}.json.",
+                "type": "boolean"
+              },
+              "context": {
+                "description": "Optional context to prepend (e.g. relevant code, prior findings)",
+                "type": "string"
+              },
+              "parallel": {
+                "description": "Array of agent names to run concurrently with the same prompt. Returns all results when all agents complete. Cannot be combined with 'background'.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "prompt": {
+                "description": "The task/prompt to send to the sub-agent",
+                "minLength": 1,
+                "type": "string"
+              },
+              "task_id": {
+                "description": "Task ID for check_result/cancel_task actions (returned by background delegation).",
+                "type": "string"
+              },
+              "task_ids": {
+                "description": "Task IDs for await_sessions.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 128,
+                "minItems": 1,
+                "type": "array"
+              },
+              "timeout_ms": {
+                "description": "Maximum milliseconds for await_sessions to wait before returning partial results. Capped at 120000.",
+                "maximum": 120000,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [],
+            "type": "object"
+          }
+        }
+      ]
+    }
+  }
+}

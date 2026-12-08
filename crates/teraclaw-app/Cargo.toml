@@ -1,0 +1,25 @@
+[package]
+name = "teraclaw-app"
+description = "teraclaw の GUI（GPUI＋gpui-component）。S0 では計測用の画面"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "teraclaw"
+path = "src/main.rs"
+
+[dependencies]
+teraclaw-core = { path = "../teraclaw-core" }
+gpui-kit = { version = "=0.13.0", features = ["tree-sitter-rust"] }
+# 計測用の刻み（TERACLAW_TICKER=thread）のチャンネル。gpui-component が既に使っている版
+smol = "2"
+
+# macOS の App Nap（裏にある窓のタイマーの間引き）を止める計測用の選択肢（TERACLAW_NO_APP_NAP=1）。
+# gpui-component が既に使っている版。unsafe を使わない（beginActivityWithOptions:reason: は安全な関数）
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
+
+[lints]
+workspace = true

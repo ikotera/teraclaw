@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/cli-tools",
+    "headers": {
+      "Accept": "application/json",
+      "Authorization": "Bearer <REDACTED>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "1374"
+    },
+    "elapsed_ms": 1006,
+    "body": {
+      "cli_tools": [
+        {
+          "category": "VersionControl",
+          "name": "git",
+          "path": "/opt/homebrew/bin/git",
+          "version": "git version 2.48.1"
+        },
+        {
+          "category": "Language",
+          "name": "python",
+          "path": "~/.hermes/installs/7c78577fa0aa0de1/environments/5b4e8608a18d41739818a61c4e647e63/venv/bin/python",
+          "version": "Python 3.14.9"
+        },
+        {
+          "category": "Language",
+          "name": "python3",
+          "path": "/opt/homebrew/bin/python3",
+          "version": "Python 3.13.7"
+        },
+        {
+          "category": "Language",
+          "name": "node",
+          "path": "/opt/homebrew/bin/node",
+          "version": "v26.5.0"
+        },
+        {
+          "category": "PackageManager",
+          "name": "npm",
+          "path": "/opt/homebrew/bin/npm",
+          "version": "11.17.0"
+        },
+        {
+          "category": "PackageManager",
+          "name": "pip",
+          "path": "/opt/homebrew/bin/pip",
+          "version": "pip 23.3.2 from /opt/homebrew/lib/python3.11/site-packages/pip (python 3.11)"
+        },
+        {
+          "category": "PackageManager",
+          "name": "pip3",
+          "path": "/opt/homebrew/bin/pip3",
+          "version": "pip 25.2 from /opt/homebrew/lib/python3.13/site-packages/pip (python 3.13)"
+        },
+        {
+          "category": "Build",
+          "name": "cargo",
+          "path": "~/.cargo/bin/cargo",
+          "version": "cargo 1.96.0 (30a34c682 2026-05-25)"
+        },
+        {
+          "category": "Build",
+          "name": "make",
+          "path": "/usr/bin/make",
+          "version": "GNU Make 3.81"
+        },
+        {
+          "category": "Language",
+          "name": "rustc",
+          "path": "~/.cargo/bin/rustc",
+          "version": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+        },
+        {
+          "category": "AiAgent",
+          "name": "claude",
+          "path": "/opt/homebrew/bin/claude",
+          "version": "2.1.311 (Claude Code)"
+        }
+      ]
+    }
+  }
+}
