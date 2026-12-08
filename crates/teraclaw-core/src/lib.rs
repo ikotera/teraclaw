@@ -10,9 +10,10 @@
 //! - [`time`]・[`secret`] — 時刻（相対の表示を含む）、秘密の文字列
 //! - [`listing`] — セッション管理の一覧（区分・検索・並べ替え・プロジェクトの見出し）
 //! - [`archive`]・[`edit`] — アーカイブの保存と、割り当て・アーカイブの取り消し
-//! - [`ui_state`] — 画面の配置（列の幅・区画の比・窓）の計算と保存
+//! - [`ui_state`] — 画面の配置（列の幅・区画の比・窓）と開いているタブの保存
+//! - [`transcript`] — 会話の表示用のモデル（履歴＋出来事 → 画面に並べる項目）、題名の自動付け
 //!
-//! 設計の要点は docs/steps/S1-notes.md と docs/steps/S2-notes.md。
+//! 設計の要点は docs/steps/S1-notes.md・S2-notes.md・S3-notes.md。
 
 pub mod aggregate;
 pub mod archive;
@@ -27,6 +28,7 @@ pub mod project;
 pub mod secret;
 pub mod state;
 pub mod time;
+pub mod transcript;
 pub mod ui_state;
 
 pub use aggregate::{Overview, RowFilter, SessionRow, SortOrder, StateCounts};
@@ -41,6 +43,7 @@ pub use project::{ProjectStore, StoreError};
 pub use secret::SecretString;
 pub use state::{LiveState, SessionState};
 pub use time::Timestamp;
+pub use transcript::{Item, ItemBody, Transcript};
 
 /// ワークスペースの版（Cargo.toml の `[workspace.package] version`）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

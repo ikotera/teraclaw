@@ -11,8 +11,8 @@ use std::time::Duration;
 use crate::capability::{Capabilities, Feature};
 use crate::event::BackendEvent;
 use crate::model::{
-    AbortOutcome, ApprovalDecision, BackendInfo, ConfigEntry, Message, OpenChat, QuotaReport,
-    ScheduledJob, SearchHit, Session, SessionId, Skill,
+    AbortOutcome, ApprovalDecision, BackendInfo, ConfigEntry, HistoryItem, Message, OpenChat,
+    QuotaReport, Role, ScheduledJob, SearchHit, Session, SessionId, Skill,
 };
 
 /// 窓口のエラー。秘密（トークン）を文言に含めない。
@@ -61,6 +61,51 @@ pub trait Backend: Send + Sync {
     /// 会話の履歴。
     fn session_history(&self, _id: &SessionId) -> Result<Vec<Message>, BackendError> {
         Err(BackendError::Unsupported(Feature::SessionHistory))
+    }
+
+    /// 会話の履歴を表示用の項目に分けたもの。既定の実装は [`Self::session_history`] の発言を
+    /// そのまま並べる（道具の呼び出しを分けない）。本文に道具の呼び出しが埋め込まれる gateway の
+    /// アダプターは上書きして分ける。
+    fn session_transcript(&self, id: &SessionId) -> Result<Vec<HistoryItem>, BackendError> {
+        Ok(self
+            .session_history(id)?
+            .into_iter()
+            .map(|m| match m.role {
+                Role::User => HistoryItem::User {
+                    text: m.content,
+                    time_label: None,
+                },
+                Role::Assistant => HistoryItem::Assistant { text: m.content },
+                Role::System => HistoryItem::Other {
+                    role: "system".into(),
+                    text: m.content,
+                },
+                Role::Tool => HistoryItem::ToolResult {
+                    call_id: None,
+                    name: None,
+                    output: m.content,
+                    success: None,
+                },
+                Role::Other(role) => HistoryItem::Other {
+                    role,
+                    text: m.content,
+                },
+            })
+            .collect())
+    }
+
+    /// 会話の表示名を変える。
+    fn rename_session(&self, _id: &SessionId, _name: &str) -> Result<(), BackendError> {
+        Err(BackendError::Unsupported(Feature::SessionList))
+    }
+
+    /// 1つの会話が動作中か（`None` は分からない）。既定の実装は動作中の一覧から探す。
+    fn session_running(&self, id: &SessionId) -> Result<Option<bool>, BackendError> {
+        match self.running_sessions() {
+            Ok(ids) => Ok(Some(ids.contains(id))),
+            Err(BackendError::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// 実行中の依頼を取り消す。

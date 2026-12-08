@@ -320,6 +320,18 @@ impl WindowRect {
     }
 }
 
+/// 開いている会話のタブ（C チャット）。次の起動で復元する（履歴を読むだけで、接続はタブを
+/// 表示したときにする）。新しい会話のうち、まだ依頼を送っていないもの（ID の無いもの）は保存しない。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTab {
+    /// バックエンドの種類（例 `zeroclaw`）。
+    pub backend: String,
+    pub session_id: String,
+    /// タブの題名（一覧に名前が無いときに使う）。
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
 /// 保存する画面の状態。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -328,6 +340,10 @@ pub struct UiState {
     pub layout: PaneLayout,
     pub window: Option<WindowRect>,
     pub sort: SortOrder,
+    /// 開いている会話のタブ（左から順）。
+    pub chat_tabs: Vec<SavedTab>,
+    /// 選択中のタブ（`chat_tabs` の位置）。
+    pub active_tab: Option<usize>,
 }
 
 impl Default for UiState {
@@ -337,6 +353,8 @@ impl Default for UiState {
             layout: PaneLayout::default(),
             window: None,
             sort: SortOrder::Updated,
+            chat_tabs: Vec::new(),
+            active_tab: None,
         }
     }
 }
@@ -357,6 +375,9 @@ impl UiState {
             Ok(mut s) => {
                 s.layout = s.layout.sanitized();
                 s.version = UI_STATE_VERSION;
+                if s.active_tab.is_some_and(|i| i >= s.chat_tabs.len()) {
+                    s.active_tab = s.chat_tabs.len().checked_sub(1);
+                }
                 (s, None)
             }
             Err(e) => {
@@ -529,5 +550,48 @@ mod tests {
         assert!(off.usable(&displays, (800.0, 500.0)).is_none());
         let nan = WindowRect { y: f32::NAN, ..r };
         assert!(nan.usable(&displays, (800.0, 500.0)).is_none());
+    }
+
+    #[test]
+    fn chat_tabs_round_trip_and_old_files_still_load() {
+        let dir = TempDir::new("ui-state-tabs");
+        let st = UiState {
+            chat_tabs: vec![
+                super::SavedTab {
+                    backend: "zeroclaw".into(),
+                    session_id: "a".into(),
+                    title: Some("日本語の題名".into()),
+                },
+                super::SavedTab {
+                    backend: "zeroclaw".into(),
+                    session_id: "b".into(),
+                    title: None,
+                },
+            ],
+            active_tab: Some(1),
+            ..UiState::default()
+        };
+        st.save(&dir.0).unwrap();
+        let (back, warn) = UiState::load_or_default(&dir.0);
+        assert!(warn.is_none());
+        assert_eq!(back, st);
+        // S2 の形式（タブの項目が無い）も読める
+        fs::write(
+            dir.0.join(UI_STATE_FILE),
+            r#"{"version":1,"sort":"project"}"#,
+        )
+        .unwrap();
+        let (old, warn) = UiState::load_or_default(&dir.0);
+        assert!(warn.is_none(), "{warn:?}");
+        assert!(old.chat_tabs.is_empty());
+        assert_eq!(old.active_tab, None);
+        // 範囲外の選択は最後のタブに直す
+        fs::write(
+            dir.0.join(UI_STATE_FILE),
+            r#"{"version":1,"chat_tabs":[{"backend":"zeroclaw","session_id":"a"}],"active_tab":5}"#,
+        )
+        .unwrap();
+        let (fixed, _) = UiState::load_or_default(&dir.0);
+        assert_eq!(fixed.active_tab, Some(0));
     }
 }

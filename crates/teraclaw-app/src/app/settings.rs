@@ -18,6 +18,21 @@
 //! - `TERACLAW_UI_LAYOUT=left=300,chat=380,right=200,overview=0.3,editor=0.6` : 境界の位置
 //! - `TERACLAW_BACKGROUND=1`    : 窓を前面に出さずに開く（利用者の作業を妨げない確認用）
 //!
+//! 会話（C チャット）の初期状態と自動の操作（合成イベントを使わずに確かめるため）:
+//! - `TERACLAW_UI_OPEN=0,1,2`   : 一覧の N 行目（0 から、見出しを除く）の会話をタブで開く
+//! - `TERACLAW_UI_ACTIVE_TAB=N` : 選ぶタブ（既定は最後に開いたもの）
+//! - `TERACLAW_UI_NEW_CHAT=1`   : 新しい会話のタブを開く（`TERACLAW_UI_NEW_PROJECT=名前` でプロジェクト）
+//! - `TERACLAW_UI_SEND=文`      : 選んだタブで依頼を送る（新しい会話のタブなら接続してから）
+//! - `TERACLAW_UI_DRAFT=文`     : 選んだタブの入力欄に書いておく
+//! - `TERACLAW_UI_AUTO_APPROVE=approve|always|deny` : 承認の要求に自動で答える（既定は答えない＝カードで止まる）
+//! - `TERACLAW_UI_ABORT_AFTER=秒` : 依頼を送ってからその秒数で取り消す
+//! - `TERACLAW_UI_EXPAND_TOOLS=1` : 道具の呼び出しを開いた状態で出す
+//! - `TERACLAW_UI_SCROLL=top|approval` : 開いた後に先頭・承認のカードへ移る（既定は末尾）
+//! - `TERACLAW_UI_RESTORE_TABS=0` : 保存したタブを復元しない
+//! - `TERACLAW_UI_CHAT_AUTOSCROLL=秒` : その秒数の後に会話を自動でスクロールして計測する
+//! - `TERACLAW_LOG_FRAMES=1`    : 受け取った出来事の種類（本文なし）を標準エラーに出す
+//! - `TERACLAW_DEMO_STREAM_CPS=300`・`TERACLAW_DEMO_SKIP_APPROVAL=1` : デモの台本の流し込みの速さ・承認を飛ばす
+//!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
@@ -58,6 +73,56 @@ pub struct Settings {
     pub quit_secs: Option<f64>,
     pub no_app_nap: bool,
     pub fetch_foreground: bool,
+    pub chat: ChatSettings,
+}
+
+/// 会話の初期状態と自動の操作。
+#[derive(Clone, Debug, Default)]
+pub struct ChatSettings {
+    pub open: Vec<usize>,
+    pub active_tab: Option<usize>,
+    pub new_chat: bool,
+    pub new_project: Option<String>,
+    pub send: Option<String>,
+    pub draft: Option<String>,
+    pub auto_approve: Option<teraclaw_core::model::ApprovalDecision>,
+    pub abort_after: Option<f64>,
+    pub expand_tools: bool,
+    pub scroll: Option<String>,
+    pub restore_tabs: bool,
+    pub autoscroll_after: Option<f64>,
+    /// 会話の自動スクロールの長さ（秒。`TERACLAW_RUN_SECS`、既定 8）。
+    pub scroll_secs: f64,
+    pub log_frames: bool,
+}
+
+impl ChatSettings {
+    fn from_env() -> Self {
+        use teraclaw_core::model::ApprovalDecision;
+        Self {
+            open: var("TERACLAW_UI_OPEN")
+                .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+                .unwrap_or_default(),
+            active_tab: parse("TERACLAW_UI_ACTIVE_TAB"),
+            new_chat: flag("TERACLAW_UI_NEW_CHAT"),
+            new_project: var("TERACLAW_UI_NEW_PROJECT"),
+            send: var("TERACLAW_UI_SEND"),
+            draft: var("TERACLAW_UI_DRAFT"),
+            auto_approve: match var("TERACLAW_UI_AUTO_APPROVE").as_deref() {
+                Some("approve") => Some(ApprovalDecision::Approve),
+                Some("always") => Some(ApprovalDecision::ApproveAlways),
+                Some("deny") => Some(ApprovalDecision::Deny),
+                _ => None,
+            },
+            abort_after: parse("TERACLAW_UI_ABORT_AFTER"),
+            expand_tools: flag("TERACLAW_UI_EXPAND_TOOLS"),
+            scroll: var("TERACLAW_UI_SCROLL"),
+            restore_tabs: var("TERACLAW_UI_RESTORE_TABS").is_none_or(|v| v != "0"),
+            autoscroll_after: parse("TERACLAW_UI_CHAT_AUTOSCROLL"),
+            scroll_secs: parse("TERACLAW_RUN_SECS").unwrap_or(8.0),
+            log_frames: flag("TERACLAW_LOG_FRAMES"),
+        }
+    }
 }
 
 fn var(key: &str) -> Option<String> {
@@ -102,6 +167,7 @@ impl Settings {
             quit_secs: parse("TERACLAW_QUIT_SECS"),
             no_app_nap: flag("TERACLAW_NO_APP_NAP"),
             fetch_foreground: flag("TERACLAW_FETCH_FOREGROUND"),
+            chat: ChatSettings::from_env(),
         }
     }
 

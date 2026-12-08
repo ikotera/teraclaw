@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use teraclaw_core::model::{
-    AbortOutcome, ApprovalDecision, ApprovalRequest, ConfigEntry, Message, Role, ScheduledJob,
-    Session, SessionId, Skill, TokenUsage,
+    AbortOutcome, ApprovalDecision, ApprovalRequest, ConfigEntry, HistoryItem, Message, Role,
+    ScheduledJob, Session, SessionId, Skill, TokenUsage,
 };
 use teraclaw_core::{BackendError, BackendEvent, Timestamp};
 
@@ -185,11 +185,196 @@ pub fn parse_messages(value: &Value) -> Result<Parsed<Message>, BackendError> {
     })
 }
 
+// ───────────── REST: 履歴を表示用の項目に分ける ─────────────
+//
+// 履歴（`GET /api/sessions/{id}/messages`）は、エージェントが持つ会話の記録そのもの
+// （`durable_chat_messages(agent.history())`、ソース `zeroclaw-gateway/src/ws.rs`）。
+// claude_cli の道具の呼び出しは XML 方式なので、本文に次の形で埋め込まれる（ソースから。記録の
+// 本文は伏せてあるため、長さだけを記録 rest_51・53・55 と照らした）:
+//
+// - 利用者の発言: `[CURRENT DATE & TIME: 2026-12-08 20:01:29 +09:00]\n\n` ＋本文
+//   （`zeroclaw-runtime/src/agent/prompt.rs` の `timestamp_user_message`）。記憶の文脈
+//   `[Memory context]…[/Memory context]\n\n` は保存前に除かれる設計だが、念のため除く
+// - 応答: 本文と `<tool_call>{"name":…,"arguments":{…}}</tool_call>` の並び
+//   （`zeroclaw-runtime/src/agent/dispatcher.rs` の `XmlToolDispatcher`）
+// - 道具の結果: 利用者の役割で `[Tool results]\n[Tool attachments: N]\n` ＋
+//   `<tool_result name="…" status="ok|error">\n…\n</tool_result>` の並び（`format_results`）
+
+/// 利用者の発言の時刻の前置き。
+const TIME_PREAMBLE_OPEN: &str = "[CURRENT DATE & TIME: ";
+/// 記憶の文脈の前置き（`zeroclaw-memory` の `MEMORY_CONTEXT_OPEN`・`CLOSE`）。
+const MEMORY_OPEN: &str = "[Memory context]";
+const MEMORY_CLOSE: &str = "[/Memory context]";
+/// 道具の結果の発言の頭（`zeroclaw-api` の `TOOL_RESULTS_PREFIX`）。
+const TOOL_RESULTS_PREFIX: &str = "[Tool results]";
+
+/// 利用者の発言から gateway が足した前置き（時刻・記憶の文脈）を除く。2 つ目の値は時刻の表示
+/// （`2026-12-08 20:01` の形。読めなければ `None`）。前置きの形が違えば何も除かない。
+pub fn strip_user_preamble(content: &str) -> (&str, Option<String>) {
+    let mut rest = content;
+    let mut label = None;
+    for _ in 0..2 {
+        if let Some(after) = rest.strip_prefix(MEMORY_OPEN)
+            && let Some(end) = after.find(MEMORY_CLOSE)
+        {
+            let tail = after.get(end + MEMORY_CLOSE.len()..).unwrap_or("");
+            rest = tail.trim_start_matches('\n');
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix(TIME_PREAMBLE_OPEN)
+            && let Some(end) = after.find("]\n\n")
+            && end <= 64
+        {
+            let stamp = after.get(..end).unwrap_or("");
+            label = time_label(stamp);
+            rest = after.get(end + 3..).unwrap_or("");
+            continue;
+        }
+        break;
+    }
+    (rest, label)
+}
+
+/// `2026-12-08 20:01:29 +09:00` → `2026-12-08 20:01`（形が違えば `None`）。
+fn time_label(stamp: &str) -> Option<String> {
+    let head = stamp.get(..16)?;
+    let b = head.as_bytes();
+    let ok = b.iter().enumerate().all(|(i, c)| match i {
+        4 | 7 => *c == b'-',
+        10 => *c == b' ',
+        13 => *c == b':',
+        _ => c.is_ascii_digit(),
+    });
+    ok.then(|| head.to_owned())
+}
+
+/// 道具の結果の発言を分ける。形が違えば `None`。
+fn parse_tool_results(content: &str) -> Option<Vec<HistoryItem>> {
+    let body = content.strip_prefix(TOOL_RESULTS_PREFIX)?;
+    let mut out = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("<tool_result") {
+        let after = rest.get(start..)?;
+        let head_end = after.find('>')?;
+        let head = after.get(..head_end)?;
+        let attr = |name: &str| -> Option<String> {
+            let key = format!("{name}=\"");
+            let i = head.find(&key)? + key.len();
+            let v = head.get(i..)?;
+            Some(v.get(..v.find('"')?)?.to_owned())
+        };
+        let inner_start = head_end + 1;
+        let inner = after.get(inner_start..)?;
+        let close = inner.find("</tool_result>")?;
+        let output = inner.get(..close)?;
+        let output = output.strip_prefix('\n').unwrap_or(output);
+        let output = output.strip_suffix('\n').unwrap_or(output);
+        out.push(HistoryItem::ToolResult {
+            call_id: None,
+            name: attr("name"),
+            output: output.to_owned(),
+            success: attr("status").map(|s| s == "ok"),
+        });
+        rest = inner.get(close + "</tool_result>".len()..)?;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// 応答の本文を、文章と道具の呼び出しに分ける。読めない呼び出しは文章のまま残す。
+fn split_tool_calls(content: &str, out: &mut Vec<HistoryItem>) {
+    let mut text = String::new();
+    let mut rest = content;
+    let flush = |text: &mut String, out: &mut Vec<HistoryItem>| {
+        let t = text.trim();
+        if !t.is_empty() {
+            out.push(HistoryItem::Assistant { text: t.to_owned() });
+        }
+        text.clear();
+    };
+    while let Some(start) = rest.find("<tool_call>") {
+        let before = rest.get(..start).unwrap_or("");
+        let after = rest.get(start + "<tool_call>".len()..).unwrap_or("");
+        let Some(end) = after.find("</tool_call>") else {
+            break;
+        };
+        let inner = after.get(..end).unwrap_or("").trim();
+        match serde_json::from_str::<Value>(inner)
+            .ok()
+            .and_then(|v| Some((v.get("name")?.as_str()?.to_owned(), v)))
+        {
+            Some((name, v)) => {
+                text.push_str(before);
+                flush(&mut text, out);
+                let args = v
+                    .get("arguments")
+                    .or_else(|| v.get("args"))
+                    .or_else(|| v.get("parameters"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                out.push(HistoryItem::ToolCall {
+                    call_id: None,
+                    name,
+                    args,
+                });
+            }
+            None => {
+                text.push_str(
+                    rest.get(..start + "<tool_call>".len() + end + "</tool_call>".len())
+                        .unwrap_or(""),
+                );
+            }
+        }
+        rest = after.get(end + "</tool_call>".len()..).unwrap_or("");
+    }
+    text.push_str(rest);
+    flush(&mut text, out);
+}
+
+/// 履歴の発言 → 表示用の項目（前置きを除き、道具の呼び出しと結果を分ける）。
+pub fn history_items(messages: &[Message]) -> Vec<HistoryItem> {
+    let mut out = Vec::with_capacity(messages.len());
+    for m in messages {
+        match &m.role {
+            Role::User => {
+                if m.content.starts_with(TOOL_RESULTS_PREFIX)
+                    && let Some(items) = parse_tool_results(&m.content)
+                {
+                    out.extend(items);
+                    continue;
+                }
+                let (text, time_label) = strip_user_preamble(&m.content);
+                out.push(HistoryItem::User {
+                    text: text.to_owned(),
+                    time_label,
+                });
+            }
+            Role::Assistant => split_tool_calls(&m.content, &mut out),
+            Role::System => out.push(HistoryItem::Other {
+                role: "system".into(),
+                text: m.content.clone(),
+            }),
+            Role::Tool => out.push(HistoryItem::ToolResult {
+                call_id: None,
+                name: None,
+                output: m.content.clone(),
+                success: None,
+            }),
+            Role::Other(r) => out.push(HistoryItem::Other {
+                role: r.clone(),
+                text: m.content.clone(),
+            }),
+        }
+    }
+    out
+}
+
 /// `GET /api/sessions/{id}/state` の `state`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemoteState {
     Idle,
     Running,
+    /// 最後のターンがエラーで終わった（ソース `ws.rs` の `set_session_state(…, "error", …)`）。
+    Error,
     /// 未知の値（将来 `awaiting_approval` などが足される想定）。
     Other,
 }
@@ -199,6 +384,7 @@ pub fn parse_session_state(value: &Value) -> RemoteState {
     match value.get("state").and_then(Value::as_str) {
         Some("idle") => RemoteState::Idle,
         Some("running") => RemoteState::Running,
+        Some("error") => RemoteState::Error,
         _ => RemoteState::Other,
     }
 }
@@ -583,6 +769,11 @@ pub fn encode_connect(device_name: &str, cwd: Option<&str>) -> String {
         obj.insert("cwd".into(), Value::String(cwd.to_owned()));
     }
     v.to_string()
+}
+
+/// 名前の変更 `PUT /api/sessions/{id}` の本文。
+pub fn encode_rename(name: &str) -> String {
+    serde_json::json!({ "name": name }).to_string()
 }
 
 /// 依頼 `message`。

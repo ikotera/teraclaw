@@ -4,12 +4,14 @@
 //! 構成: [`settings`]（環境変数）、[`workspace`]（窓全体の状態・データ・境界のドラッグ・操作）、
 //! [`sessions`]（B の描画）、[`chrome`]（A・G・C〜F の枠・状態の印）。
 
+pub mod chat;
 pub mod chrome;
 pub mod sessions;
 pub mod settings;
 pub mod workspace;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -45,8 +47,27 @@ actions!(
         ToggleArchive,
         CopySessionId,
         Unassign,
+        NewChat,
+        CloseTab,
+        StopTurn,
+        OpenSelected,
+        NextApproval,
     ]
 );
+
+/// 新しい会話のプロジェクトを選ぶ（`None` は未分類）。
+#[derive(Clone, PartialEq, Debug, gpui::Action)]
+#[action(namespace = teraclaw, no_json)]
+pub struct SetNewChatProject {
+    pub project: Option<String>,
+}
+
+/// 新しい会話のエージェントの別名を選ぶ。
+#[derive(Clone, PartialEq, Debug, gpui::Action)]
+#[action(namespace = teraclaw, no_json)]
+pub struct SetNewChatAgent {
+    pub agent: String,
+}
 
 /// 右クリックメニューの「プロジェクトへ割り当て」。
 #[derive(Clone, PartialEq, Debug, gpui::Action)]
@@ -68,7 +89,12 @@ pub const MIN_WINDOW: (f32, f32) = (800.0, 500.0);
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-w", CloseWindow, None),
+        // ⌘W はタブがあればタブを閉じ、無ければ窓を閉じる（Workspace の CloseTab）
+        KeyBinding::new("cmd-w", CloseTab, None),
+        KeyBinding::new("cmd-n", NewChat, None),
+        KeyBinding::new("cmd-.", StopTurn, Some("Chat")),
+        KeyBinding::new("cmd-shift-a", NextApproval, None),
+        KeyBinding::new("enter", OpenSelected, Some("SessionList")),
         KeyBinding::new("cmd-m", MinimizeWindow, None),
         KeyBinding::new("cmd-r", Refresh, Some("Workspace")),
         KeyBinding::new("cmd-f", FocusSearch, Some("Workspace")),
@@ -92,6 +118,15 @@ fn set_menus(cx: &mut App) {
             disabled: false,
         },
         Menu {
+            name: "File".into(),
+            items: vec![
+                MenuItem::action("New Chat", NewChat),
+                MenuItem::separator(),
+                MenuItem::action("Close Tab", CloseTab),
+            ],
+            disabled: false,
+        },
+        Menu {
             name: "Edit".into(),
             items: vec![MenuItem::action("Undo", Undo)],
             disabled: false,
@@ -104,6 +139,9 @@ fn set_menus(cx: &mut App) {
                 MenuItem::separator(),
                 MenuItem::action("Sort by Updated", SortUpdated),
                 MenuItem::action("Sort by Project", SortProject),
+                MenuItem::separator(),
+                MenuItem::action("Go to Next Approval", NextApproval),
+                MenuItem::action("Stop", StopTurn),
             ],
             disabled: false,
         },
@@ -113,26 +151,48 @@ fn set_menus(cx: &mut App) {
                 MenuItem::action("Minimize", MinimizeWindow),
                 MenuItem::action("Zoom", ZoomWindow),
                 MenuItem::separator(),
-                MenuItem::action("Close", CloseWindow),
+                MenuItem::action("Close Window", CloseWindow),
             ],
             disabled: false,
         },
     ]);
 }
 
+/// 取得の元（一覧のスレッド用）と、会話の画面が使うバックエンド。
+pub struct Sources {
+    pub fetch: Source,
+    pub demo: Option<DemoBackend>,
+    /// 会話のタブが使うバックエンド（使えなければ `None`）。
+    pub chat: Option<Arc<dyn teraclaw_core::Backend>>,
+    /// 会話の画面を使えない理由（トークン未設定など）。
+    pub chat_unavailable: Option<String>,
+}
+
 /// 取得の元を決める（トークンは環境変数から読み、保存しない）。
-fn source(settings: &Settings) -> (Source, Option<DemoBackend>) {
+fn source(settings: &Settings) -> Sources {
     if settings.demo {
-        let d = DemoBackend::new(settings.demo_quota);
+        let d =
+            DemoBackend::with_options(settings.demo_quota, crate::demo::DemoOptions::from_env());
         // 偽のバックエンドの複製（プロジェクトの割り当ての元）を UI 側にも持つ
         let for_ui = DemoBackend::new(settings.demo_quota);
-        return (Source::Demo(d), Some(for_ui));
+        // 会話のタブは一覧のスレッドと同じ動的な状態（新しい会話・名前）を共有する
+        let chat: Arc<dyn teraclaw_core::Backend> = Arc::new(d.clone());
+        return Sources {
+            fetch: Source::Demo(d),
+            demo: Some(for_ui),
+            chat: Some(chat),
+            chat_unavailable: None,
+        };
     }
     match ZeroClawConfig::from_env() {
-        Ok(cfg) => (
-            Source::Gateway(Box::new(teraclaw_zeroclaw::ZeroClawBackend::new(cfg))),
-            None,
-        ),
+        Ok(cfg) => Sources {
+            chat: Some(Arc::new(teraclaw_zeroclaw::ZeroClawBackend::new(
+                cfg.clone(),
+            ))),
+            fetch: Source::Gateway(Box::new(teraclaw_zeroclaw::ZeroClawBackend::new(cfg))),
+            demo: None,
+            chat_unavailable: None,
+        },
         Err(e) => {
             let has_token = std::env::var(teraclaw_zeroclaw::config::TOKEN_ENV)
                 .is_ok_and(|t| !t.trim().is_empty());
@@ -141,7 +201,13 @@ fn source(settings: &Settings) -> (Source, Option<DemoBackend>) {
             } else {
                 Conn::NoToken
             };
-            (Source::Unavailable(conn), None)
+            let reason = conn.detail();
+            Sources {
+                fetch: Source::Unavailable(conn),
+                demo: None,
+                chat: None,
+                chat_unavailable: reason,
+            }
         }
     }
 }
@@ -201,8 +267,11 @@ pub fn run(started: Instant) {
     if let Some(w) = warn {
         eprintln!("teraclaw: {w}");
     }
-    let (source, demo) = source(&settings);
-    let stores = Stores::load(dir.clone(), demo.as_ref(), &settings);
+    let sources = source(&settings);
+    let stores = Stores::load(dir.clone(), sources.demo.as_ref(), &settings);
+    let chat_backend = sources.chat;
+    let chat_unavailable = sources.chat_unavailable;
+    let source = sources.fetch;
 
     gpui_kit::application()
         .with_assets(crate::assets::AppAssets)
@@ -243,7 +312,16 @@ pub fn run(started: Instant) {
                     None => Theme::sync_system_appearance(Some(window), cx),
                 }
                 let ws = cx.new(|cx| {
-                    Workspace::new(settings2, stores, ui_state, worker, started, window, cx)
+                    Workspace::new(
+                        settings2,
+                        stores,
+                        ui_state,
+                        worker,
+                        (chat_backend, chat_unavailable),
+                        started,
+                        window,
+                        cx,
+                    )
                 });
                 // 起動直後からキー操作とメニューが効くよう、最初の描画の後で一覧にフォーカスを置く
                 let list_focus = ws.read(cx).list_focus.clone();

@@ -66,3 +66,21 @@ pub fn ws_events(text: &str) -> Vec<BackendEvent> {
         })
         .collect()
 }
+
+/// 出来事と、接続からの経過秒（記録の `t`）。
+pub fn ws_timed_events(text: &str) -> Vec<(f64, BackendEvent)> {
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| {
+            let v: Value = serde_json::from_str(l).expect("各行が JSON");
+            let t = v["t"].as_f64().unwrap_or(0.0);
+            let frame = v.get("frame").cloned().unwrap_or(Value::Null);
+            let ev = match v["dir"].as_str() {
+                Some("recv") => Some(wire::decode_value(frame)),
+                Some("send") => wire::decode_client_frame(&frame),
+                _ => None,
+            }?;
+            Some((t, ev))
+        })
+        .collect()
+}

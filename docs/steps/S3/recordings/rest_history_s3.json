@@ -1,0 +1,47 @@
+{
+ "note": "S3 で実物の ZeroClaw 0.9.0 から取った履歴（GET /api/sessions/{id}/messages）。テスト用の会話で、秘密は含まない。created_at と ID はそのまま。",
+ "sessions": {
+  "aborted": {
+   "messages": [
+    {
+     "content": "[CURRENT DATE & TIME: 2026-12-09 00:25:45 +09:00]\n\nteraclaw-s3-test: Write the numbers from 1 to 300, one per line, with a short word after each",
+     "created_at": "2026-12-08T15:25:49.634934+00:00",
+     "role": "user"
+    },
+    {
+     "content": "[interrupted by user]",
+     "created_at": "2026-12-08T15:25:49.634934+00:00",
+     "role": "assistant"
+    }
+   ],
+   "session_id": "98c77a9f-4c05-4edf-b1d4-debb72ae0b03",
+   "session_persistence": true
+  },
+  "approved_shell": {
+   "messages": [
+    {
+     "content": "[CURRENT DATE & TIME: 2026-12-09 00:24:52 +09:00]\n\nteraclaw-s3-test: Run `echo hello` in the shell and tell me the output",
+     "created_at": "2026-12-08T15:24:55.630925+00:00",
+     "role": "user"
+    },
+    {
+     "content": "<tool_call>\n{\"name\": \"shell\", \"arguments\": {\"command\": \"echo hello\"}}\n</tool_call>",
+     "created_at": "2026-12-08T15:24:55.630925+00:00",
+     "role": "assistant"
+    },
+    {
+     "content": "[Tool results]\n[Tool attachments: 0]\n<tool_result name=\"shell\">\nhello\n\n</tool_result>\n",
+     "created_at": "2026-12-08T15:24:55.630925+00:00",
+     "role": "user"
+    },
+    {
+     "content": "The output was:\n\n```\nhello\n```\n\n🦀",
+     "created_at": "2026-12-08T15:24:55.630925+00:00",
+     "role": "assistant"
+    }
+   ],
+   "session_id": "61e86448-125a-4581-9dcc-59e22ae0df60",
+   "session_persistence": true
+  }
+ }
+}

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use teraclaw_core::model::{
-    AbortOutcome, BackendInfo, ConfigEntry, Message, OpenChat, ScheduledJob, Session, SessionId,
-    Skill,
+    AbortOutcome, BackendInfo, ConfigEntry, HistoryItem, Message, OpenChat, ScheduledJob, Session,
+    SessionId, Skill,
 };
 use teraclaw_core::{Backend, BackendError, Capabilities, ChatChannel};
 
@@ -97,6 +97,17 @@ impl ZeroClawBackend {
         self.finish(req.send_empty())
     }
 
+    /// 認証付きの JSON 本文の PUT。
+    fn put_json(&self, path: &str, body: String) -> Result<Value, BackendError> {
+        let req = self
+            .agent
+            .put(self.url(path))
+            .header("Authorization", self.config.bearer_header())
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json");
+        self.finish(req.send(body))
+    }
+
     /// 1つの会話が動作中か（`GET /api/sessions/{id}/state`）。
     pub fn session_state(&self, id: &SessionId) -> Result<RemoteState, BackendError> {
         let v = self.get_json(&format!(
@@ -162,6 +173,26 @@ impl Backend for ZeroClawBackend {
             percent_encode(id.as_str())
         ))?;
         Ok(wire::parse_messages(&v)?.items)
+    }
+
+    fn session_transcript(&self, id: &SessionId) -> Result<Vec<HistoryItem>, BackendError> {
+        Ok(wire::history_items(&self.session_history(id)?))
+    }
+
+    fn rename_session(&self, id: &SessionId, name: &str) -> Result<(), BackendError> {
+        self.put_json(
+            &format!("/api/sessions/{}", percent_encode(id.as_str())),
+            wire::encode_rename(name),
+        )
+        .map(|_| ())
+    }
+
+    fn session_running(&self, id: &SessionId) -> Result<Option<bool>, BackendError> {
+        match self.session_state(id)? {
+            RemoteState::Running => Ok(Some(true)),
+            RemoteState::Idle | RemoteState::Error => Ok(Some(false)),
+            RemoteState::Other => Ok(None),
+        }
     }
 
     fn abort(&self, id: &SessionId) -> Result<AbortOutcome, BackendError> {

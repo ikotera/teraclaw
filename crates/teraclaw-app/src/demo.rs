@@ -4,14 +4,20 @@
 //! 空の会話 20 件（既定では一覧に出ない）を作る。内容は決まった種から作るので毎回同じ
 //! （時刻だけは起動時刻からの相対）。コアの [`Backend`] を実装する。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use teraclaw_core::capability::{Capabilities, Feature};
 use teraclaw_core::model::{
-    ApprovalRequest, BackendInfo, QuotaReport, QuotaWindow, Session, SessionId,
+    AbortOutcome, ApprovalRequest, BackendInfo, HistoryItem, Message, OpenChat, QuotaReport,
+    QuotaWindow, Session, SessionId,
 };
-use teraclaw_core::{Backend, BackendError, BackendEvent, LiveState, ProjectStore, Timestamp};
+use teraclaw_core::{
+    Backend, BackendError, BackendEvent, ChatChannel, LiveState, ProjectStore, Timestamp,
+};
 
+pub use crate::demo_chat::DemoOptions;
+use crate::demo_chat::{DemoChat, DemoShared, demo_history};
 use crate::dummy::Lcg;
 
 /// デモのバックエンドの種類（会話の `backend`）。
@@ -27,14 +33,35 @@ pub const PER_PROJECT: usize = 1_000;
 const UNASSIGNED: usize = 30;
 const EMPTY: usize = 20;
 
-/// 偽のバックエンド。
+/// 長い会話（500 メッセージ）の題名。一覧の先頭（いちばん新しい）に置く。
+pub const LONG_TITLE: &str = "長い会話（500 メッセージ）: Markdown・表・コードの表示";
+/// 長い会話の発言の数。
+pub const LONG_MESSAGES: usize = 500;
+
+/// 偽のバックエンド。複製は同じ動的な状態（新しい会話・名前・動作中）を共有する。
+#[derive(Clone)]
 pub struct DemoBackend {
-    sessions: Vec<Session>,
-    running: Vec<SessionId>,
-    live: HashMap<SessionId, LiveState>,
+    sessions: Arc<Vec<Session>>,
+    running: Arc<Vec<SessionId>>,
+    live: Arc<HashMap<SessionId, LiveState>>,
     /// 会話 → プロジェクト（ProjectStore に入れる）。
-    assignments: Vec<(SessionId, &'static str)>,
+    assignments: Arc<Vec<(SessionId, &'static str)>>,
     quota: bool,
+    opts: DemoOptions,
+    dynamic: Arc<Mutex<Dynamic>>,
+    shared: DemoShared,
+    /// 台本の実行中の会話（`DemoChat` が出し入れする）。
+    chat_running: Arc<Mutex<HashSet<SessionId>>>,
+}
+
+/// 実行中に変わるもの。
+#[derive(Default)]
+struct Dynamic {
+    /// 新しく作った会話。
+    created: Vec<Session>,
+    /// 名前を変えた会話。
+    names: HashMap<SessionId, String>,
+    next: u64,
 }
 
 const VERBS: [&str; 16] = [
@@ -89,6 +116,11 @@ fn uuid_like(rng: &mut Lcg) -> String {
 impl DemoBackend {
     /// `quota`: 枠の残量に対応しているふりをするか（`TERACLAW_DEMO_QUOTA=0` で偽）。
     pub fn new(quota: bool) -> Self {
+        Self::with_options(quota, DemoOptions::default())
+    }
+
+    /// 台本の設定つきで作る。
+    pub fn with_options(quota: bool, opts: DemoOptions) -> Self {
         let now = Timestamp::now().unix_micros();
         let mut rng = Lcg::new(20_261_208);
         let mut sessions = Vec::new();
@@ -177,18 +209,68 @@ impl DemoBackend {
                 live.insert(id, LiveState::from_events(&events));
             }
         }
-        Self {
-            sessions,
-            running,
-            live,
-            assignments,
-            quota,
+        // いちばん新しい会話を、長い会話（500 メッセージ）にする
+        if let Some(first) = sessions
+            .iter_mut()
+            .filter(|s| s.message_count > 0)
+            .max_by_key(|s| s.updated_at)
+        {
+            first.title = Some(LONG_TITLE.into());
+            first.message_count = LONG_MESSAGES as u64;
+            live.remove(&first.id);
+            running.retain(|r| *r != first.id);
         }
+        Self {
+            sessions: Arc::new(sessions),
+            running: Arc::new(running),
+            live: Arc::new(live),
+            assignments: Arc::new(assignments),
+            quota,
+            opts,
+            dynamic: Arc::new(Mutex::new(Dynamic::default())),
+            shared: DemoShared::default(),
+            chat_running: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    /// 会話の履歴の発言（長い会話は 500、ほかは発言の数（最大 60））。
+    fn history_of(&self, id: &SessionId) -> Vec<Message> {
+        let created = self.created_sessions();
+        let Some(s) = self
+            .sessions
+            .iter()
+            .chain(created.iter())
+            .find(|s| s.id == *id)
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        let n = if s.message_count as usize >= LONG_MESSAGES {
+            LONG_MESSAGES
+        } else {
+            (s.message_count as usize).min(60)
+        };
+        let seed = id.as_str().bytes().map(usize::from).sum::<usize>();
+        demo_history(n, seed)
+    }
+
+    fn created_sessions(&self) -> Vec<Session> {
+        self.dynamic
+            .lock()
+            .map(|d| d.created.clone())
+            .unwrap_or_default()
+    }
+
+    /// 承認待ちの会話か（開くと承認の要求を出す）。
+    fn is_waiting(&self, id: &SessionId) -> bool {
+        self.live
+            .get(id)
+            .is_some_and(|l| !l.pending_approvals.is_empty())
     }
 
     /// 接続中の会話の状態（本物の gateway では S3 で開いた会話の WebSocket から作る）。
     pub fn live_states(&self) -> HashMap<SessionId, LiveState> {
-        self.live.clone()
+        (*self.live).clone()
     }
 
     /// デモのプロジェクトと割り当てを入れた保管庫（保存はしない。呼び出し側が保存しないこと）。
@@ -197,7 +279,7 @@ impl DemoBackend {
         for (name, folder) in DEMO_PROJECTS {
             let _ = store.add_project(name, std::path::Path::new(folder));
         }
-        for (id, p) in &self.assignments {
+        for (id, p) in self.assignments.iter() {
             let _ = store.assign(DEMO_KIND, id.as_str(), p);
         }
         store
@@ -212,7 +294,13 @@ impl Backend for DemoBackend {
     fn capabilities(&self) -> Capabilities {
         let caps = Capabilities::new()
             .supported(Feature::SessionList)
-            .supported(Feature::RunningState);
+            .supported(Feature::RunningState)
+            .supported(Feature::SessionHistory)
+            .supported(Feature::SendRequest)
+            .supported(Feature::IncrementalStreaming)
+            .supported(Feature::ToolCalls)
+            .supported(Feature::Approvals)
+            .supported(Feature::Abort);
         if self.quota {
             caps.supported(Feature::QuotaRemaining)
         } else {
@@ -226,18 +314,121 @@ impl Backend for DemoBackend {
             endpoint: "(demo; not connected)".into(),
             version: Some(teraclaw_core::VERSION.into()),
             version_tested: true,
-            agents: vec!["main".into()],
+            agents: vec!["main".into(), "research".into()],
             health: Some("ok".into()),
             uptime_seconds: None,
         })
     }
 
     fn list_sessions(&self) -> Result<Vec<Session>, BackendError> {
-        Ok(self.sessions.clone())
+        let d = self
+            .dynamic
+            .lock()
+            .map_err(|_| BackendError::Protocol("demo state poisoned".into()))?;
+        let mut out: Vec<Session> = d.created.clone();
+        out.extend(self.sessions.iter().cloned());
+        for s in &mut out {
+            if let Some(n) = d.names.get(&s.id) {
+                s.title = Some(n.clone());
+            }
+        }
+        Ok(out)
     }
 
     fn running_sessions(&self) -> Result<Vec<SessionId>, BackendError> {
-        Ok(self.running.clone())
+        let mut v = (*self.running).clone();
+        if let Ok(r) = self.chat_running.lock() {
+            v.extend(r.iter().cloned());
+        }
+        Ok(v)
+    }
+
+    fn session_history(&self, id: &SessionId) -> Result<Vec<Message>, BackendError> {
+        Ok(self.history_of(id))
+    }
+
+    fn session_transcript(&self, id: &SessionId) -> Result<Vec<HistoryItem>, BackendError> {
+        Ok(teraclaw_zeroclaw::wire::history_items(&self.history_of(id)))
+    }
+
+    fn rename_session(&self, id: &SessionId, name: &str) -> Result<(), BackendError> {
+        let mut d = self
+            .dynamic
+            .lock()
+            .map_err(|_| BackendError::Protocol("demo state poisoned".into()))?;
+        d.names.insert(id.clone(), name.to_owned());
+        Ok(())
+    }
+
+    fn session_running(&self, id: &SessionId) -> Result<Option<bool>, BackendError> {
+        let chat = self
+            .chat_running
+            .lock()
+            .map(|r| r.contains(id))
+            .unwrap_or(false);
+        Ok(Some(chat || self.running.contains(id)))
+    }
+
+    fn abort(&self, id: &SessionId) -> Result<AbortOutcome, BackendError> {
+        let running = self
+            .chat_running
+            .lock()
+            .map(|r| r.contains(id))
+            .unwrap_or(false);
+        self.shared.abort(id, running);
+        Ok(if running {
+            AbortOutcome::Aborted
+        } else {
+            AbortOutcome::NothingRunning
+        })
+    }
+
+    fn open_chat(&self, request: &OpenChat) -> Result<Box<dyn ChatChannel>, BackendError> {
+        let (id, resumed, count) = match &request.session_id {
+            Some(id) => {
+                let count = self
+                    .list_sessions()?
+                    .iter()
+                    .find(|s| s.id == *id)
+                    .map(|s| s.message_count)
+                    .ok_or_else(|| BackendError::NotFound(id.to_string()))?;
+                (id.clone(), true, count)
+            }
+            None => {
+                let mut d = self
+                    .dynamic
+                    .lock()
+                    .map_err(|_| BackendError::Protocol("demo state poisoned".into()))?;
+                d.next += 1;
+                let id = SessionId::new(format!("demo-new-{:04}", d.next));
+                let now = Timestamp::now();
+                d.created.insert(
+                    0,
+                    Session {
+                        id: id.clone(),
+                        backend: DEMO_KIND.into(),
+                        title: None,
+                        agent: request.agent.clone().or_else(|| Some("main".into())),
+                        created_at: Some(now),
+                        updated_at: Some(now),
+                        message_count: 0,
+                        model: None,
+                        tokens: None,
+                    },
+                );
+                (id, false, 0)
+            }
+        };
+        let waiting = resumed && self.is_waiting(&id);
+        Ok(Box::new(DemoChat::new(
+            id,
+            resumed,
+            count,
+            waiting,
+            self.opts,
+            self.shared.clone(),
+            self.chat_running.clone(),
+        )))
     }
 
     fn quota(&self) -> Result<QuotaReport, BackendError> {
@@ -279,6 +470,16 @@ mod tests {
         let d = DemoBackend::new(true);
         let sessions = d.list_sessions().unwrap();
         assert_eq!(sessions.len(), DEMO_PROJECTS.len() * PER_PROJECT + 50);
+        let long = sessions
+            .iter()
+            .filter(|s| s.message_count > 0)
+            .max_by_key(|s| s.updated_at)
+            .unwrap();
+        assert_eq!(long.title.as_deref(), Some(super::LONG_TITLE));
+        assert_eq!(
+            d.session_history(&long.id).unwrap().len(),
+            super::LONG_MESSAGES
+        );
         let running: HashSet<_> = d.running_sessions().unwrap().into_iter().collect();
         let store = d.project_store(Path::new("/nonexistent-teraclaw-demo"));
         let rows = build_rows(sessions, Some(&running), &d.live_states(), &store);

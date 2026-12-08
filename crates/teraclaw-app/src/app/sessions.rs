@@ -193,10 +193,7 @@ impl Workspace {
                 "{} sessions{}",
                 self.view.row_count,
                 if self.view.overview.hidden_empty > 0 && self.query.facet != ListFacet::Archived {
-                    format!(
-                        " ({} empty hidden)",
-                        self.view.overview.hidden_empty
-                    )
+                    format!(" ({} empty hidden)", self.view.overview.hidden_empty)
                 } else {
                     String::new()
                 }
@@ -290,9 +287,13 @@ impl Workspace {
                 d.border_l_2().border_color(t.list_active_border)
             })
             .when(!selected, |d| d.hover(|s| s.bg(t.list_hover)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.select_pos(pos);
                 window.focus(&this.list_focus, cx);
+                // ダブルクリックで C のタブに開く（承認待ちなら承認のカードへ移る）
+                if ev.click_count() >= 2 {
+                    this.open_row(pos, window, cx);
+                }
                 cx.notify();
             }))
             .on_mouse_down(

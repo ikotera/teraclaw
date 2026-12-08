@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use crate::project::StoreError;
 
 /// `path` に `text`（末尾に改行を足す）を書く。フォルダが無ければ作る。
+/// 一時ファイルの名前の通し番号。
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), StoreError> {
     let dir = path
         .parent()
@@ -22,7 +25,9 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), StoreError> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "teraclaw".into());
-    let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+    // 同じファイルへの書き込みが同時に走っても一時ファイルがぶつからないよう、呼び出しごとに番号を変える
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.tmp-{}-{seq}", std::process::id()));
     let write = || -> io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
@@ -117,5 +122,32 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::{TempDir, write_atomic};
+
+    /// 同じファイルへの同時の書き込みが失敗しない（S3 で、タブの保存が重なって失敗した）。
+    #[test]
+    fn concurrent_atomic_writes_do_not_collide() {
+        let dir = TempDir::new("atomic");
+        let path = dir.0.join("state.json");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || write_atomic(&path, &format!("{{\"n\":{i}}}")))
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("{\"n\":")
+        );
     }
 }

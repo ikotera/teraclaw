@@ -83,10 +83,7 @@ fn run(cmd: Command, out: &mut String) -> Result<(), Failure> {
                     out,
                     format!("Moved session {session_id} from “{p}” to “{project}”"),
                 ),
-                _ => line(
-                    out,
-                    format!("Assigned session {session_id} to “{project}”"),
-                ),
+                _ => line(out, format!("Assigned session {session_id} to “{project}”")),
             }
         }
         Command::ProjectsUnassign { session_id } => {
@@ -245,11 +242,7 @@ fn projects_add(out: &mut String, name: &str, folder: &Path) -> Result<(), Failu
     store.save()?;
     line(
         out,
-        format!(
-            "Added project “{}” ({})",
-            name.trim(),
-            folder.display()
-        ),
+        format!("Added project “{}” ({})", name.trim(), folder.display()),
     );
     Ok(())
 }

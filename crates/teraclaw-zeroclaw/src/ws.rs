@@ -104,8 +104,11 @@ impl ZeroClawChat {
             .as_str()
             .into_client_request()
             .map_err(|e| BackendError::Config(format!("Invalid WebSocket URL: {e}")))?;
-        let auth = HeaderValue::from_str(&config.bearer_header())
-            .map_err(|_| BackendError::Config("The token contains characters that cannot be used in a header".into()))?;
+        let auth = HeaderValue::from_str(&config.bearer_header()).map_err(|_| {
+            BackendError::Config(
+                "The token contains characters that cannot be used in a header".into(),
+            )
+        })?;
         req.headers_mut().insert("Authorization", auth);
         req.headers_mut().insert(
             "Sec-WebSocket-Protocol",

@@ -123,6 +123,10 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(|s| s.bg(t.list_hover))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    // 承認待ちの件数を押すと、開いている会話の承認カードへ移る（承認待ちの受け皿）
+                    if facet == ListFacet::AwaitingApproval && n > 0 {
+                        this.jump_to_next_approval(window, cx);
+                    }
                     let next = if this.query.facet == facet {
                         ListFacet::All
                     } else {
@@ -187,7 +191,9 @@ impl Workspace {
             (Conn::Connected, Some(i)) => format!(
                 "{} {}{}",
                 kind_label(&i.kind),
-                i.version.clone().unwrap_or_else(|| "unknown version".into()),
+                i.version
+                    .clone()
+                    .unwrap_or_else(|| "unknown version".into()),
                 if i.version_tested {
                     ""
                 } else {

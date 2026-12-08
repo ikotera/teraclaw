@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,16 +20,20 @@ use teraclaw_core::aggregate::{SessionRow, SortOrder, build_rows};
 use teraclaw_core::archive::{ArchiveStore, SessionKey};
 use teraclaw_core::edit::{EditJournal, SessionEdit, Touched};
 use teraclaw_core::listing::{ListFacet, ListItem, ListQuery, ListView, build_list};
+use teraclaw_core::model::SessionId;
 use teraclaw_core::project::ProjectStore;
+use teraclaw_core::state::SessionState;
+use teraclaw_core::ui_state::SavedTab;
 use teraclaw_core::ui_state::{Boundary, PaneLayout, ResolvedLayout, UiState, WindowRect};
-use teraclaw_core::{Backend as _, Timestamp};
+use teraclaw_core::{Backend, Timestamp};
 
+use super::chat::{ChatEvent, ChatPanel};
 use super::chrome::{self, STATUS_H, TAB_H, placeholder, tab_bar};
 use super::settings::Settings;
 use super::{
-    About, AssignProject, CloseWindow, CopySessionId, FocusList, FocusSearch, MinimizeWindow,
-    Refresh, SelectNext, SelectPrev, SetFacet, SortProject, SortUpdated, ToggleArchive, ToggleSort,
-    Unassign, Undo, ZoomWindow,
+    About, AssignProject, CloseTab, CloseWindow, CopySessionId, FocusList, FocusSearch,
+    MinimizeWindow, NewChat, NextApproval, OpenSelected, Refresh, SelectNext, SelectPrev, SetFacet,
+    SortProject, SortUpdated, ToggleArchive, ToggleSort, Unassign, Undo, ZoomWindow,
 };
 use crate::data::{Command, Snapshot, Worker};
 use crate::demo::DemoBackend;
@@ -143,9 +148,18 @@ pub struct Workspace {
     drag: Option<Drag>,
     pub(super) notice: Option<SharedString>,
     notice_task: Option<Task<()>>,
+    ui_save_task: Option<Task<()>>,
     commands: mpsc::Sender<Command>,
     measure: Measure,
     main_started: Instant,
+    /// C チャット。
+    pub chat: Entity<ChatPanel>,
+    /// 起動時の指定（`TERACLAW_UI_OPEN` など）を当てたか。
+    initial_chat_done: bool,
+    /// 一覧が届いたので、次の描画で起動時の指定を当てる。
+    pending_initial_chat: bool,
+    /// 承認待ちのまま閉じる・終了することを利用者が確かめたか。
+    close_confirmed: bool,
     _subs: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -177,11 +191,13 @@ fn rect_of(bounds: WindowBounds) -> WindowRect {
 }
 
 impl Workspace {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         settings: Settings,
         stores: Stores,
         mut ui: UiState,
         worker: Worker,
+        chat_src: (Option<Arc<dyn Backend>>, Option<String>),
         main_started: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -248,19 +264,48 @@ impl Workspace {
         subs.push(cx.observe_window_bounds(window, |this, window, _| {
             this.ui.window = Some(rect_of(window.window_bounds()));
         }));
-        subs.push(cx.on_app_quit(|this, _| {
-            this.save_ui_state_now();
+        subs.push(cx.on_app_quit(|this, cx| {
+            this.save_ui_state_now(cx);
             async {}
         }));
         let entity = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let bounds = rect_of(window.window_bounds());
-            let _ = entity.update(cx, |this, _| {
+            // 承認待ちの会話があれば、確認してから閉じる（閉じると gateway が拒否する）
+            let ask = entity
+                .update(cx, |this, cx| {
+                    !this.close_confirmed && this.chat.read(cx).pending_approvals() > 0
+                })
+                .unwrap_or(false);
+            if ask {
+                let _ = entity.update(cx, |this, cx| this.confirm_close(false, window, cx));
+                return false;
+            }
+            let _ = entity.update(cx, |this, cx| {
                 this.ui.window = Some(bounds);
-                this.save_ui_state_now();
+                this.save_ui_state_now(cx);
             });
             true
         });
+
+        // C チャット（保存したタブは履歴だけ読み、表示したときに接続する）
+        let (chat_backend, chat_unavailable) = chat_src;
+        let chat_settings = settings.chat.clone();
+        let chat =
+            cx.new(|cx| ChatPanel::new(chat_backend, chat_unavailable, chat_settings, window, cx));
+        chat.update(cx, |c, _| {
+            c.set_projects(stores.projects.projects().to_vec())
+        });
+        subs.push(
+            cx.subscribe_in(&chat, window, |this, _, ev: &ChatEvent, window, cx| {
+                this.on_chat_event(ev, window, cx)
+            }),
+        );
+        if settings.chat.restore_tabs && settings.chat.open.is_empty() && !settings.chat.new_chat {
+            let saved = ui.chat_tabs.clone();
+            let active = ui.active_tab;
+            Self::restore_tabs(&chat, &stores, &saved, active, window, cx);
+        }
 
         let mut tasks = Vec::new();
         // 取得のスレッドから結果を受け取る
@@ -346,9 +391,14 @@ impl Workspace {
             drag: None,
             notice,
             notice_task: None,
+            ui_save_task: None,
             commands: worker.commands,
             measure: Measure::default(),
             main_started,
+            chat,
+            initial_chat_done: false,
+            pending_initial_chat: false,
+            close_confirmed: false,
             _subs: subs,
             _tasks: tasks,
         }
@@ -367,9 +417,17 @@ impl Workspace {
         };
         self.snapshot = Some(snap);
         self.now = Timestamp::now();
+        if let Some(agents) = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.info.as_ref())
+            .map(|i| i.agents.clone())
+        {
+            self.chat.update(cx, |c, cx| c.set_agents(agents, cx));
+        }
         if rows_changed {
             let started = Instant::now();
-            self.rebuild_rows();
+            self.rebuild_rows(cx);
             if self.settings.measure {
                 stat(&format!(
                     "rebuild rows={} ms={:.2}",
@@ -388,18 +446,30 @@ impl Workspace {
                 // Mail と同じく、最初は先頭の行を選ぶ
                 self.select_nth_row(0);
             }
+            self.sync_chat_rows(cx);
+            self.pending_initial_chat = true;
         }
         cx.notify();
     }
 
-    fn rebuild_rows(&mut self) {
+    fn rebuild_rows(&mut self, cx: &App) {
         let Some(s) = &self.snapshot else {
             return;
+        };
+        // このアプリが接続している会話の状態（承認待ち・エラー・完了・止めた）は、一覧の取得結果
+        // （待機／動作中しか分からない）より優先する
+        let chat_live = self.chat.read(cx).live_states();
+        let live = if chat_live.is_empty() {
+            s.live.clone()
+        } else {
+            let mut m = (*s.live).clone();
+            m.extend(chat_live);
+            Arc::new(m)
         };
         let rows = build_rows(
             (*s.sessions).clone(),
             s.running.as_deref(),
-            &s.live,
+            &live,
             &self.stores.projects,
         );
         self.rows = Rc::new(rows);
@@ -502,7 +572,9 @@ impl Workspace {
 
     fn after_edit(&mut self, touched: Touched, cx: &mut Context<Self>) {
         if touched.projects {
-            self.rebuild_rows();
+            self.rebuild_rows(cx);
+            let projects = self.stores.projects.projects().to_vec();
+            self.chat.update(cx, |c, _| c.set_projects(projects));
             if self.stores.persist_projects {
                 let store = self.stores.projects.clone();
                 self.save_in_background(move || store.save().map_err(|e| e.to_string()), cx);
@@ -549,23 +621,43 @@ impl Workspace {
 
     // ---- 画面の状態の保存 ----
 
-    fn save_ui_state_now(&mut self) {
+    /// 開いているタブを ui-state に写す。
+    fn capture_tabs(&mut self, cx: &App) {
+        let (tabs, active): (Vec<SavedTab>, Option<usize>) = self.chat.read(cx).saved_tabs();
+        self.ui.chat_tabs = tabs;
+        self.ui.active_tab = active;
+    }
+
+    fn save_ui_state_now(&mut self, cx: &App) {
         let Some(dir) = self.stores.dir.clone() else {
             return;
         };
         self.ui.sort = self.query.sort;
+        self.capture_tabs(cx);
         if let Err(e) = self.ui.save(&dir) {
             eprintln!("teraclaw: cannot save window state: {e}");
         }
     }
 
+    /// 画面の状態を少し待ってから保存する（続けて変わったときは最後の 1 回だけ書く）。
     fn save_ui_state_later(&mut self, cx: &mut Context<Self>) {
-        let Some(dir) = self.stores.dir.clone() else {
+        if self.stores.dir.is_none() {
             return;
-        };
-        self.ui.sort = self.query.sort;
-        let state = self.ui.clone();
-        self.save_in_background(move || state.save(&dir).map_err(|e| e.to_string()), cx);
+        }
+        self.ui_save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(dir) = this.stores.dir.clone() else {
+                    return;
+                };
+                this.ui.sort = this.query.sort;
+                this.capture_tabs(cx);
+                let state = this.ui.clone();
+                this.save_in_background(move || state.save(&dir).map_err(|e| e.to_string()), cx);
+            });
+        }));
     }
 
     // ---- 操作（アクション） ----
@@ -689,10 +781,255 @@ impl Workspace {
         self.set_notice(format!("Copied ID: {}", key.session_id), cx);
     }
 
-    fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
+    fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_confirmed && self.chat.read(cx).pending_approvals() > 0 {
+            self.confirm_close(false, window, cx);
+            return;
+        }
         self.ui.window = Some(rect_of(window.window_bounds()));
-        self.save_ui_state_now();
+        self.save_ui_state_now(cx);
         window.remove_window();
+    }
+
+    /// 承認待ちの会話があるときの、窓を閉じる・終了の確認。
+    pub(super) fn confirm_close(
+        &mut self,
+        quit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let n = self.chat.read(cx).pending_approvals();
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let this = this.clone();
+            alert
+                .title(if quit { "Quit teraclaw?" } else { "Close the window?" })
+                .description(format!(
+                    "{n} chat(s) are waiting for approval. Disconnecting makes the gateway deny the pending request(s)."
+                ))
+                .ok_text(if quit { "Quit" } else { "Close" })
+                .cancel_text("Cancel")
+                .show_cancel(true)
+                .on_ok(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.close_confirmed = true;
+                        this.ui.window = Some(rect_of(window.window_bounds()));
+                        this.save_ui_state_now(cx);
+                    });
+                    if quit {
+                        cx.quit();
+                    } else {
+                        window.remove_window();
+                    }
+                    true
+                })
+        });
+    }
+
+    /// 終了（⌘Q）。承認待ちの会話があれば確認する。
+    pub(super) fn on_quit(&mut self, _: &super::Quit, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_confirmed && self.chat.read(cx).pending_approvals() > 0 {
+            self.confirm_close(true, window, cx);
+            return;
+        }
+        cx.quit();
+    }
+
+    // ---- C チャット ----
+
+    fn restore_tabs(
+        chat: &Entity<ChatPanel>,
+        stores: &Stores,
+        saved: &[SavedTab],
+        active: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = chat.read(cx).backend_kind().to_owned();
+        for (i, tab) in saved.iter().enumerate() {
+            if tab.backend != kind {
+                continue;
+            }
+            let project = stores
+                .projects
+                .project_of(&tab.backend, &tab.session_id)
+                .map(str::to_owned);
+            let cwd = project
+                .as_deref()
+                .and_then(|p| stores.projects.project(p))
+                .map(|p| p.folder.clone());
+            let activate = Some(i) == active;
+            chat.update(cx, |c, cx| {
+                c.open_session(
+                    SessionId::new(tab.session_id.clone()),
+                    tab.title.clone(),
+                    project,
+                    cwd,
+                    SessionState::Idle,
+                    activate,
+                    window,
+                    cx,
+                )
+            });
+        }
+    }
+
+    /// 一覧の位置の会話を C のタブに開く（承認待ちなら承認のカードへ移る）。
+    pub(super) fn open_row(&mut self, pos: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.row_at(pos) else { return };
+        let id = row.session.id.clone();
+        let title = row.session.title.clone();
+        let project = row.project.clone();
+        let state = row.state;
+        let cwd = project
+            .as_deref()
+            .and_then(|p| self.stores.projects.project(p))
+            .map(|p| p.folder.clone());
+        self.chat.update(cx, |c, cx| {
+            c.open_session(id.clone(), title, project, cwd, state, true, window, cx);
+            c.jump_to_approval(Some(&id), window, cx);
+        });
+    }
+
+    fn on_open_selected(&mut self, _: &OpenSelected, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(p) = self.selected_pos {
+            self.open_row(p, window, cx);
+        }
+    }
+
+    fn on_new_chat(&mut self, _: &NewChat, window: &mut Window, cx: &mut Context<Self>) {
+        // 既定のプロジェクトは、B で選択中の会話のプロジェクト
+        let project = self.selected_row().and_then(|r| r.project.clone());
+        self.chat
+            .update(cx, |c, cx| c.new_chat(project, window, cx));
+    }
+
+    fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        let closed = self.chat.update(cx, |c, cx| c.close_active(window, cx));
+        if !closed {
+            self.on_close_window(&CloseWindow, window, cx);
+        }
+    }
+
+    fn on_next_approval(&mut self, _: &NextApproval, window: &mut Window, cx: &mut Context<Self>) {
+        self.jump_to_next_approval(window, cx);
+    }
+
+    /// 承認待ちの会話へ移る。開いたタブに無ければ、一覧の承認待ちの最初の会話を開く。
+    pub(super) fn jump_to_next_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let jumped = self
+            .chat
+            .update(cx, |c, cx| c.jump_to_approval(None, window, cx));
+        if jumped {
+            return;
+        }
+        let pos = self.view.items.iter().position(|it| match it {
+            ListItem::Row(i) => self
+                .rows
+                .get(*i)
+                .is_some_and(|r| r.state == SessionState::AwaitingApproval),
+            ListItem::Header { .. } => false,
+        });
+        if let Some(p) = pos {
+            self.select_pos(p);
+            self.list_scroll.scroll_to_item(p, ScrollStrategy::Center);
+            self.open_row(p, window, cx);
+        }
+    }
+
+    fn on_chat_event(&mut self, ev: &ChatEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            ChatEvent::LiveChanged => {
+                self.rebuild_rows(cx);
+                cx.notify();
+            }
+            ChatEvent::SessionCreated {
+                session_id,
+                project,
+            } => {
+                // 新しい会話を、作ったときのプロジェクトに自動で割り当てる（取り消しの記録には入れない）
+                if let Some(p) = project {
+                    let backend = self.chat.read(cx).backend_kind().to_owned();
+                    let key = SessionKey {
+                        backend,
+                        session_id: session_id.to_string(),
+                    };
+                    let _ = self
+                        .stores
+                        .projects
+                        .assign(&key.backend, &key.session_id, p);
+                    if self.stores.persist_projects {
+                        let store = self.stores.projects.clone();
+                        self.save_in_background(
+                            move || store.save().map_err(|e| e.to_string()),
+                            cx,
+                        );
+                    }
+                }
+                let _ = self.commands.send(Command::Refresh);
+                self.save_ui_state_later(cx);
+            }
+            ChatEvent::TabsChanged => self.save_ui_state_later(cx),
+        }
+    }
+
+    /// 一覧の状態と題名をタブに映す。
+    fn sync_chat_rows(&mut self, cx: &mut Context<Self>) {
+        let map: std::collections::HashMap<String, (SessionState, Option<String>)> = self
+            .rows
+            .iter()
+            .map(|r| (r.session.id.to_string(), (r.state, r.session.title.clone())))
+            .collect();
+        self.chat.update(cx, |c, cx| {
+            c.sync_rows(|id| map.get(id.as_str()).cloned(), cx)
+        });
+    }
+
+    /// 起動時の指定（`TERACLAW_UI_OPEN`・`TERACLAW_UI_NEW_CHAT`・`TERACLAW_UI_SEND`）を当てる。
+    fn apply_initial_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.initial_chat_done || self.rows.is_empty() {
+            return;
+        }
+        self.initial_chat_done = true;
+        let chat_settings = self.settings.chat.clone();
+        for n in &chat_settings.open {
+            let pos = self
+                .view
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| matches!(it, ListItem::Row(_)))
+                .nth(*n)
+                .map(|(p, _)| p);
+            if let Some(p) = pos {
+                self.open_row(p, window, cx);
+            }
+        }
+        if chat_settings.new_chat {
+            let project = chat_settings
+                .new_project
+                .clone()
+                .or_else(|| self.selected_row().and_then(|r| r.project.clone()));
+            self.chat
+                .update(cx, |c, cx| c.new_chat(project, window, cx));
+        }
+        if let Some(i) = chat_settings.active_tab {
+            self.chat.update(cx, |c, cx| c.activate(i, window, cx));
+        }
+        self.chat.update(cx, |c, cx| c.kick_auto_send(cx));
+        if let Some(after) = chat_settings.autoscroll_after {
+            let chat = self.chat.clone();
+            cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(after.max(0.0)))
+                    .await;
+                chat.update(cx, |c, cx| {
+                    stat("autoscroll_start mode=chat");
+                    c.start_scroll_measure(cx)
+                });
+            })
+            .detach();
+        }
     }
 
     fn on_minimize(&mut self, _: &MinimizeWindow, window: &mut Window, _: &mut Context<Self>) {
@@ -759,11 +1096,7 @@ impl Workspace {
         let menu = NativeMenu::new()
             .submenu("Assign to Project", assign)
             .menu(
-                if archived {
-                    "Unarchive"
-                } else {
-                    "Archive"
-                },
+                if archived { "Unarchive" } else { "Archive" },
                 Box::new(ToggleArchive),
             )
             .separator()
@@ -1022,12 +1355,17 @@ impl Render for Workspace {
                     .overflow_hidden()
                     .child(self.render_sessions(window, cx)),
             );
+        if self.pending_initial_chat {
+            self.pending_initial_chat = false;
+            self.apply_initial_chat(window, cx);
+        }
         let chat = v_flex()
             .w(px(r.chat))
             .flex_none()
             .h_full()
-            .child(tab_bar(&["Chat"], cx))
-            .child(placeholder("Chat", "Coming in a later version", cx));
+            .min_h_0()
+            .overflow_hidden()
+            .child(self.chat.clone());
         let editor_col = v_flex()
             .flex_1()
             .min_w_0()
@@ -1040,18 +1378,21 @@ impl Render for Workspace {
                     .child(placeholder("Editor", "Coming in a later version", cx)),
             )
             .child(self.h_splitter(Boundary::EditorTerminal, cx))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(placeholder("Terminal", "Coming in a later version", cx)),
-            );
+            .child(v_flex().flex_1().min_h_0().child(placeholder(
+                "Terminal",
+                "Coming in a later version",
+                cx,
+            )));
         let right = v_flex()
             .w(px(r.right))
             .flex_none()
             .h_full()
             .child(tab_bar(&["Files", "Git", "+"], cx))
-            .child(placeholder("Files and Git", "Coming in a later version", cx));
+            .child(placeholder(
+                "Files and Git",
+                "Coming in a later version",
+                cx,
+            ));
 
         let columns = h_flex()
             .flex_1()
@@ -1094,6 +1435,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_minimize))
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_about))
+            .on_action(cx.listener(Self::on_open_selected))
+            .on_action(cx.listener(Self::on_new_chat))
+            .on_action(cx.listener(Self::on_close_tab))
+            .on_action(cx.listener(Self::on_next_approval))
+            .on_action(cx.listener(Self::on_quit))
             .on_mouse_move(cx.listener(Self::drag_move))
             .on_mouse_up(
                 MouseButton::Left,

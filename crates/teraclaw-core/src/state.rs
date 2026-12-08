@@ -110,6 +110,10 @@ pub struct LiveState {
     pub last_error: Option<LastError>,
     /// 完了したターンの数。
     pub turns_completed: u32,
+    /// このアプリが接続して出来事を受け取っている会話か。真なら、一覧の取得結果（動作中かどうか）
+    /// より、この状態を優先して一覧に出す（[`effective_state`]）。
+    #[serde(default)]
+    pub attached: bool,
 }
 
 impl LiveState {
@@ -207,10 +211,13 @@ impl LiveState {
 /// - `live`: 接続中の会話の状態（無ければ `None`）
 /// - `remote_running`: gateway に問い合わせた「動作中」（分からなければ `None`）
 ///
-/// 接続中の状態を優先する。ただし、接続中の状態が終わっている（完了など）のに gateway が
-/// 動作中と言うなら、別の端末が依頼を送ったとみなして動作中にする。
+/// 接続中の状態を優先する。このアプリが接続している会話（`attached`）は、その状態をそのまま出す
+/// （承認待ち・エラー・完了・止めたは、一覧の取得結果では分からないため）。接続していない記録だけの
+/// 状態が終わっている（完了など）のに gateway が動作中と言うなら、別の端末が依頼を送ったとみなして
+/// 動作中にする。
 pub fn effective_state(live: Option<&LiveState>, remote_running: Option<bool>) -> SessionState {
     match (live, remote_running) {
+        (Some(l), _) if l.attached => l.state,
         (Some(l), Some(true)) if l.state.is_settled() => SessionState::Running,
         (Some(l), _) => l.state,
         (None, Some(true)) => SessionState::Running,
@@ -331,6 +338,28 @@ mod tests {
         );
         assert_eq!(
             effective_state(Some(&waiting), Some(true)),
+            SessionState::AwaitingApproval
+        );
+    }
+
+    #[test]
+    fn attached_state_wins_over_the_list() {
+        let done = LiveState {
+            state: SessionState::Completed,
+            attached: true,
+            ..LiveState::default()
+        };
+        assert_eq!(
+            effective_state(Some(&done), Some(true)),
+            SessionState::Completed
+        );
+        let waiting = LiveState {
+            state: SessionState::AwaitingApproval,
+            attached: true,
+            ..LiveState::default()
+        };
+        assert_eq!(
+            effective_state(Some(&waiting), Some(false)),
             SessionState::AwaitingApproval
         );
     }

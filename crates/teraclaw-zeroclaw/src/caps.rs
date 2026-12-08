@@ -20,7 +20,10 @@ pub fn zeroclaw_capabilities() -> Capabilities {
             Feature::IncrementalStreaming,
             "claude_cli emits one chunk per turn (just before completion)",
         )
-        .partial(Feature::ToolCalls, "Start and result only. No duration or success flag")
+        .partial(
+            Feature::ToolCalls,
+            "Start and result only. No duration or success flag",
+        )
         .partial(
             Feature::Approvals,
             "Can only be answered on a connected WebSocket. Denied automatically after 120 seconds",
@@ -37,11 +40,17 @@ pub fn zeroclaw_capabilities() -> Capabilities {
             Feature::TokenUsage,
             "claude_cli discards usage (the token count in done is null)",
         )
-        .unsupported(Feature::FullTextSearch, "No REST endpoint for full-text search")
+        .unsupported(
+            Feature::FullTextSearch,
+            "No REST endpoint for full-text search",
+        )
         .unsupported(
             Feature::Projects,
             "The gateway has no projects. teraclaw keeps the session-to-folder mapping",
         )
-        .unsupported(Feature::SessionCwd, "cwd is only passed at connect time and is not stored")
+        .unsupported(
+            Feature::SessionCwd,
+            "cwd is only passed at connect time and is not stored",
+        )
         .unsupported(Feature::SubagentProgress, "Unverified")
 }

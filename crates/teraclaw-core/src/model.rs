@@ -106,6 +106,38 @@ pub struct Message {
     pub created_at: Option<Timestamp>,
 }
 
+/// 会話の履歴を表示用に分けた1項目（[`crate::Backend::session_transcript`] が返す）。
+///
+/// gateway の履歴は役割と本文だけのこともあり（ZeroClaw）、道具の呼び出しが本文に埋め込まれて
+/// いる。アダプターがそれを分けてこの形にする。分けられないものは `User`・`Assistant` の本文のまま。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HistoryItem {
+    /// 利用者の発言（gateway が足した前置きは除いたもの）。
+    User {
+        text: String,
+        /// 送った時刻の表示（gateway の前置きから読めたときだけ。例 `2026-12-08 20:01`）。
+        time_label: Option<String>,
+    },
+    /// 応答の本文。
+    Assistant { text: String },
+    /// 道具の呼び出し（履歴には ID が無いことがある）。
+    ToolCall {
+        call_id: Option<String>,
+        name: String,
+        args: serde_json::Value,
+    },
+    /// 道具の結果（`call_id` が無ければ、直前の呼び出しと順に対にする）。
+    ToolResult {
+        call_id: Option<String>,
+        name: Option<String>,
+        output: String,
+        success: Option<bool>,
+    },
+    /// その他（システムの発言・未知の役割）。
+    Other { role: String, text: String },
+}
+
 /// トークンと費用。gateway が出さない項目は `None`。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TokenUsage {
