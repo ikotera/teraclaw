@@ -5,6 +5,7 @@
 //! - `list`   : 1,000 件の会話の一覧（uniform_list）を自動で上下にスクロールし、フレームの間隔を記録
 //! - `stream` : 約 2 万字の Markdown を一定の間隔で少しずつ追記して描く（LLM の応答の流し込みの模擬）
 //! - `editor` : 1 万行の Rust のソースを gpui-component のエディタで開き、自動でスクロール
+//!   （`TERACLAW_MEASURE_EDITOR_LINES=50000` で行数を変える。S4a）
 //!
 //! 環境変数（すべて省略可）:
 //! - `TERACLAW_MEASURE=1`      : 初回描画までの時間などを標準エラーに `TERACLAW_STAT` で出す
@@ -203,7 +204,12 @@ impl Bench {
                 }
             }
             Mode::Editor => {
-                let source = dummy::rust_source(EDITOR_LINES);
+                // S4a: 行数の上限を決めるため、TERACLAW_MEASURE_EDITOR_LINES で行数を変えられる
+                let lines = std::env::var("TERACLAW_MEASURE_EDITOR_LINES")
+                    .ok()
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(EDITOR_LINES);
+                let source = dummy::rust_source(lines);
                 let state = cx.new(|cx| {
                     EditorState::new(window, cx)
                         .language("rust")

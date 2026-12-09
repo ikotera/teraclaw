@@ -1,0 +1,245 @@
+{
+ "binary_bytes": 34378752,
+ "load_avg": "{ 5.29 10.91 16.04 }",
+ "footprint_t10": {
+  "now": 115.9,
+  "peak": 122.4
+ },
+ "idle_cpu_10s_bg": 0.0,
+ "footprint_t20": {
+  "now": 115.6,
+  "peak": 122.4
+ },
+ "mem_run_opens": [
+  {
+   "result": "ok",
+   "lines": "10000",
+   "bytes": "251727",
+   "read_ms": "36.1",
+   "create_ms": "0.1",
+   "line_ending": "LF",
+   "read_only": "false",
+   "_kind": "editor_open"
+  },
+  {
+   "result": "ok",
+   "lines": "16",
+   "bytes": "357",
+   "read_ms": "36.2",
+   "create_ms": "0.0",
+   "line_ending": "LF",
+   "read_only": "false",
+   "_kind": "editor_open"
+  },
+  {
+   "result": "ok",
+   "lines": "10",
+   "bytes": "131",
+   "read_ms": "36.2",
+   "create_ms": "0.0",
+   "line_ending": "LF",
+   "read_only": "false",
+   "_kind": "editor_open"
+  },
+  {
+   "result": "ok",
+   "lines": "11",
+   "bytes": "226",
+   "read_ms": "36.3",
+   "create_ms": "0.0",
+   "line_ending": "LF",
+   "read_only": "false",
+   "_kind": "editor_open"
+  },
+  {
+   "result": "ok",
+   "lines": "3",
+   "bytes": "65",
+   "read_ms": "36.3",
+   "create_ms": "0.0",
+   "line_ending": "LF",
+   "read_only": "false",
+   "_kind": "editor_open"
+  },
+  {
+   "lines": "10000",
+   "since_open_ms": "64.4",
+   "_kind": "editor_first_frame"
+  },
+  {
+   "lines": "16",
+   "since_open_ms": "64.4",
+   "_kind": "editor_first_frame"
+  },
+  {
+   "lines": "10",
+   "since_open_ms": "64.5",
+   "_kind": "editor_first_frame"
+  },
+  {
+   "lines": "11",
+   "since_open_ms": "64.5",
+   "_kind": "editor_first_frame"
+  },
+  {
+   "lines": "3",
+   "since_open_ms": "64.5",
+   "_kind": "editor_first_frame"
+  }
+ ],
+ "open_10000": [
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "10000",
+     "bytes": "251727",
+     "read_ms": "13.6",
+     "create_ms": "0.1",
+     "line_ending": "LF",
+     "read_only": "false",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "10000",
+     "since_open_ms": "32.2",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 94.1,
+    "peak": 100.6
+   },
+   "idle_cpu_5s": 0.02
+  },
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "10000",
+     "bytes": "251727",
+     "read_ms": "35.2",
+     "create_ms": "0.2",
+     "line_ending": "LF",
+     "read_only": "false",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "10000",
+     "since_open_ms": "86.4",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 94.3,
+    "peak": 100.6
+   },
+   "idle_cpu_5s": 0.04
+  }
+ ],
+ "open_50000": [
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "50000",
+     "bytes": "1271703",
+     "read_ms": "48.3",
+     "create_ms": "0.6",
+     "line_ending": "LF",
+     "read_only": "false",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "50000",
+     "since_open_ms": "71.5",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 153.2,
+    "peak": 159.5
+   },
+   "idle_cpu_5s": 0.03
+  },
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "50000",
+     "bytes": "1271703",
+     "read_ms": "59.5",
+     "create_ms": "0.7",
+     "line_ending": "LF",
+     "read_only": "false",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "50000",
+     "since_open_ms": "91.3",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 138.6,
+    "peak": 142.5
+   },
+   "idle_cpu_5s": 0.03
+  }
+ ],
+ "open_200000": [
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "200000",
+     "bytes": "5166702",
+     "read_ms": "41.1",
+     "create_ms": "2.5",
+     "line_ending": "LF",
+     "read_only": "true",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "200000",
+     "since_open_ms": "76.0",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 359.8,
+    "peak": 365.5
+   },
+   "idle_cpu_5s": 0.04
+  },
+  {
+   "stats": [
+    {
+     "result": "ok",
+     "lines": "200000",
+     "bytes": "5166702",
+     "read_ms": "35.7",
+     "create_ms": "2.0",
+     "line_ending": "LF",
+     "read_only": "true",
+     "_kind": "editor_open"
+    },
+    {
+     "lines": "200000",
+     "since_open_ms": "63.0",
+     "_kind": "editor_first_frame"
+    }
+   ],
+   "footprint": {
+    "now": 366.1,
+    "peak": 370.0
+   },
+   "idle_cpu_5s": 0.02
+  }
+ ],
+ "baseline_no_files_footprint_t10": {
+  "now": 88.9,
+  "peak": 95.3
+ },
+ "load_avg_end": "{ 4.41 8.84 14.63 }"
+}

@@ -1,0 +1,16 @@
+[package]
+name = "teraclaw-editor"
+description = "teraclaw のエディタのコア（GUI 非依存）: 文書の読み込みの判定、改行・BOM の保持、安全な保存と保存の記録・取り消し、言語の判定"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# 内容のハッシュ（外部の変更の判定・保存の記録）。GUI の依存が既に Cargo.lock に持つ版（MIT OR Apache-2.0）
+sha2 = "0.10"
+
+[lints]
+workspace = true

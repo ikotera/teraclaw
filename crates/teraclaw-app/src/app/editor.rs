@@ -1,0 +1,1379 @@
+//! D のエディタ: タブ（仮のタブ／固定、変更ありの印、閉じるときの確認）、GPUI Kit のエディタ
+//! （構文の色分け・行番号）、安全な保存（⌘S）、外部の変更の検出、直前の保存の取り消し（S4a）。
+//!
+//! - 読み込み・保存・取り消し・外部の変更の調べは、コア（`teraclaw_editor`）の関数をバックグラウンドで
+//!   呼ぶ（UI のスレッドでファイルを読み書きしない）
+//! - 仮のタブ（Zed と同じ）: 木のシングルクリックで開き、次のシングルクリックで置き換わる。編集するか
+//!   ダブルクリックで固定になる
+//! - 外部の変更は、保存の時・タブを選んだ時・窓が前面に戻った時だけ調べる（常時の監視は S4b）。変更が
+//!   無ければ静かに読み直し、編集中なら帯で知らせるだけで勝手に捨てない
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position, Rope, RopeExt as _};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use teraclaw_core::ui_state::{SavedEditor, SavedEditorTab};
+use teraclaw_editor::{
+    Baseline, Conflict, DiskCheck, History, Language, OpenLimits, ReadOnlyReason, RecordKind,
+    SaveError, SaveMode, SaveRequest, TextFormat, language_for,
+};
+
+use super::chrome::{TAB_H, TEXT, TEXT_SMALL};
+
+/// D から窓全体への知らせ。
+#[derive(Clone, Debug)]
+pub enum EditorEvent {
+    /// タブの並び・選択・仮のタブが変わった（ui-state に保存する）。
+    TabsChanged,
+    Notice(String),
+}
+
+/// タブの上の帯（衝突・外部の変更・失敗）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Banner {
+    /// 保存しようとしたら外で変わっていた（書いていない）。
+    SaveConflict {
+        deleted: bool,
+    },
+    /// 取り消そうとしたら、直前の保存の後に外で変わっていた（書いていない）。
+    RevertConflict,
+    /// タブを選んだ・窓が前面に戻ったときに、編集中のファイルが外で変わっていた。
+    ChangedOnDisk {
+        deleted: bool,
+    },
+    Error(String),
+}
+
+/// 帯の選択肢（自動の操作 `TERACLAW_UI_EDITOR_RESOLVE` と共通）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolve {
+    Overwrite,
+    Reload,
+    Cancel,
+}
+
+impl Resolve {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "overwrite" => Some(Self::Overwrite),
+            "reload" => Some(Self::Reload),
+            "cancel" => Some(Self::Cancel),
+            _ => None,
+        }
+    }
+}
+
+struct EditorTab {
+    uid: u64,
+    path: PathBuf,
+    /// 相対パスの基準（F のフォルダのタブ）。
+    root: Option<PathBuf>,
+    state: Option<Entity<EditorState>>,
+    load_error: Option<String>,
+    format: TextFormat,
+    baseline: Option<Baseline>,
+    /// 最後に読み込んだ・保存した時点の本文（変更ありの判定）。
+    saved: Rope,
+    dirty: bool,
+    preview: bool,
+    read_only: Option<ReadOnlyReason>,
+    language: Language,
+    lines: usize,
+    banner: Option<Banner>,
+    busy: bool,
+    _subs: Vec<Subscription>,
+}
+
+impl EditorTab {
+    fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.path.display().to_string())
+    }
+
+    fn loaded(&self) -> bool {
+        self.state.is_some()
+    }
+}
+
+/// ステータスバー（G）に出す、選んでいるタブの情報。
+pub struct EditorStatus {
+    pub line: u32,
+    pub column: u32,
+    pub line_ending: &'static str,
+    pub language: &'static str,
+    pub read_only: bool,
+}
+
+/// 起動時の自動の操作（`TERACLAW_UI_EDITOR_CURSOR`・`_INSERT`）。最初に読み込みが終わった選択中のタブに当てる。
+#[derive(Clone, Debug, Default)]
+pub struct InitialEdit {
+    pub cursor: Option<(u32, u32)>,
+    pub insert: Option<String>,
+}
+
+pub struct EditorPanel {
+    tabs: Vec<EditorTab>,
+    active: Option<usize>,
+    next_uid: u64,
+    history: Option<History>,
+    limits: OpenLimits,
+    pub focus: FocusHandle,
+    /// 窓が裏に回ったときにエディタからフォーカスを外したか（前面で戻す。カーソルの点滅で
+    /// 裏の窓を描き直し続けないため。S3 の気づき）。
+    refocus: bool,
+    log: bool,
+    /// 衝突の帯が出たときの自動の選択（試験用）。
+    auto_resolve: Option<(Resolve, f64)>,
+    initial_edit: Option<InitialEdit>,
+    /// 自動の選択の順番が来た帯（描画の中で窓を受け取って押す）。
+    pending_resolve: Option<(u64, Resolve)>,
+    _subs: Vec<Subscription>,
+}
+
+impl EventEmitter<EditorEvent> for EditorPanel {}
+
+fn stat(line: &str) {
+    eprintln!("TERACLAW_STAT {line}");
+}
+
+impl EditorPanel {
+    pub fn new(
+        history: Option<History>,
+        log: bool,
+        auto_resolve: Option<(Resolve, f64)>,
+        initial_edit: Option<InitialEdit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let subs = vec![cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                if std::mem::take(&mut this.refocus)
+                    && let Some(state) = this.active_state()
+                {
+                    state.update(cx, |s, cx| s.focus(window, cx));
+                }
+                // 窓が前面に戻ったら、開いているタブの外部の変更を調べる
+                let uids: Vec<u64> = this.tabs.iter().map(|t| t.uid).collect();
+                for uid in uids {
+                    this.check_external(uid, window, cx);
+                }
+            } else if let Some(state) = this.active_state()
+                && state.read(cx).focus_handle(cx).is_focused(window)
+            {
+                this.refocus = true;
+                window.focus(&this.focus, cx);
+            }
+        })];
+        Self {
+            tabs: Vec::new(),
+            active: None,
+            next_uid: 0,
+            history,
+            limits: OpenLimits::default(),
+            focus: cx.focus_handle(),
+            refocus: false,
+            log,
+            auto_resolve,
+            initial_edit,
+            pending_resolve: None,
+            _subs: subs,
+        }
+    }
+
+    fn active_tab(&self) -> Option<&EditorTab> {
+        self.active.and_then(|i| self.tabs.get(i))
+    }
+
+    fn tab_mut(&mut self, uid: u64) -> Option<&mut EditorTab> {
+        self.tabs.iter_mut().find(|t| t.uid == uid)
+    }
+
+    fn tab(&self, uid: u64) -> Option<&EditorTab> {
+        self.tabs.iter().find(|t| t.uid == uid)
+    }
+
+    fn active_state(&self) -> Option<Entity<EditorState>> {
+        self.active_tab().and_then(|t| t.state.clone())
+    }
+
+    /// 変更のあるタブの数（終了・窓を閉じるときの確認）。
+    pub fn dirty_count(&self) -> usize {
+        self.tabs.iter().filter(|t| t.dirty).count()
+    }
+
+    /// エディタの入力欄にフォーカスがあるか。
+    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || self
+                .active_state()
+                .is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    pub fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active_state() {
+            Some(s) if window.is_window_active() => s.update(cx, |s, cx| s.focus(window, cx)),
+            Some(_) => self.refocus = true,
+            None => window.focus(&self.focus, cx),
+        }
+    }
+
+    pub fn status(&self, cx: &App) -> Option<EditorStatus> {
+        let tab = self.active_tab()?;
+        let state = tab.state.as_ref()?;
+        let pos = state.read(cx).cursor_position();
+        Some(EditorStatus {
+            line: pos.line + 1,
+            column: pos.character + 1,
+            line_ending: tab.format.line_ending.label(),
+            language: tab.language.label,
+            read_only: tab.read_only.is_some(),
+        })
+    }
+
+    // ---- 保存と復元 ----
+
+    pub fn saved(&self) -> SavedEditor {
+        let tabs: Vec<&EditorTab> = self
+            .tabs
+            .iter()
+            .filter(|t| t.load_error.is_none())
+            .collect();
+        let active = self
+            .active
+            .and_then(|a| self.tabs.get(a))
+            .and_then(|at| tabs.iter().position(|t| t.uid == at.uid));
+        SavedEditor {
+            tabs: tabs
+                .iter()
+                .map(|t| SavedEditorTab {
+                    path: t.path.clone(),
+                    preview: t.preview,
+                })
+                .collect(),
+            active,
+        }
+    }
+
+    // ---- 開く ----
+
+    /// ファイルを開く（開いていれば選ぶ）。`preview` なら仮のタブ（今の仮のタブを置き換える）。
+    pub fn open_file(
+        &mut self,
+        path: PathBuf,
+        root: Option<PathBuf>,
+        preview: bool,
+        activate: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
+            if !preview && self.tabs[i].preview {
+                self.tabs[i].preview = false;
+                cx.emit(EditorEvent::TabsChanged);
+            }
+            if activate {
+                self.activate(i, window, cx);
+            }
+            return;
+        }
+        self.next_uid += 1;
+        let uid = self.next_uid;
+        let tab = EditorTab {
+            uid,
+            language: language_for(&path),
+            path: path.clone(),
+            root,
+            state: None,
+            load_error: None,
+            format: TextFormat {
+                line_ending: teraclaw_editor::LineEnding::Lf,
+                bom: false,
+            },
+            baseline: None,
+            saved: Rope::new(),
+            dirty: false,
+            preview,
+            read_only: None,
+            lines: 0,
+            banner: None,
+            busy: false,
+            _subs: Vec::new(),
+        };
+        // 仮のタブは、変更の無い今の仮のタブと置き換える（Zed と同じ）
+        let replace = preview
+            .then(|| self.tabs.iter().position(|t| t.preview && !t.dirty))
+            .flatten();
+        let ix = match replace {
+            Some(i) => {
+                self.tabs[i] = tab;
+                i
+            }
+            None => {
+                // 選んでいるタブの右に開く
+                let at = self
+                    .active
+                    .map_or(self.tabs.len(), |a| (a + 1).min(self.tabs.len()));
+                self.tabs.insert(at, tab);
+                if let Some(a) = self.active
+                    && a >= at
+                {
+                    self.active = Some(a + 1);
+                }
+                at
+            }
+        };
+        if activate || self.active.is_none() {
+            self.active = Some(ix);
+        }
+        self.load(uid, window, cx);
+        cx.emit(EditorEvent::TabsChanged);
+        cx.notify();
+    }
+
+    fn load(&mut self, uid: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(uid) else { return };
+        let path = tab.path.clone();
+        let limits = self.limits;
+        let started = Instant::now();
+        let task = cx
+            .background_executor()
+            .spawn(async move { teraclaw_editor::open(&path, limits) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let read_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.finish_load(uid, result, read_ms, started, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn finish_load(
+        &mut self,
+        uid: u64,
+        result: Result<teraclaw_editor::Opened, teraclaw_editor::OpenError>,
+        read_ms: f64,
+        started: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let log = self.log;
+        let Some(tab) = self.tab_mut(uid) else { return };
+        let opened = match result {
+            Ok(o) => o,
+            Err(e) => {
+                if log {
+                    stat(&format!("editor_open result=error reason={e:?}"));
+                }
+                tab.load_error = Some(e.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        let create_started = Instant::now();
+        let lang = tab.language.id;
+        let lines = opened.lines;
+        let bytes = opened.baseline.size;
+        let state = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(lang)
+                .default_value(opened.text)
+        });
+        let create_ms = create_started.elapsed().as_secs_f64() * 1000.0;
+        let saved = state.read(cx).text().clone();
+        let sub_change = cx.subscribe_in(&state, window, move |this, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::Change = ev {
+                this.on_change(uid, cx);
+            }
+        });
+        // カーソルの移動を G に出すため（窓は描き直すときに全体を描くので、知らせるだけ）
+        let sub_observe = cx.observe(&state, |_, _, cx| cx.notify());
+        let Some(tab) = self.tab_mut(uid) else { return };
+        tab.state = Some(state.clone());
+        tab.format = opened.format;
+        tab.baseline = Some(opened.baseline);
+        tab.saved = saved;
+        tab.read_only = opened.read_only;
+        tab.lines = lines;
+        tab._subs = vec![sub_change, sub_observe];
+        if log {
+            stat(&format!(
+                "editor_open result=ok lines={lines} bytes={bytes} read_ms={read_ms:.1} create_ms={create_ms:.1} line_ending={} read_only={}",
+                opened.format.line_ending.label(),
+                tab.read_only.is_some()
+            ));
+            window.on_next_frame(move |_, _| {
+                stat(&format!(
+                    "editor_first_frame lines={lines} since_open_ms={:.1}",
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+            });
+        }
+        let is_active = self.active_tab().is_some_and(|t| t.uid == uid);
+        if is_active {
+            if let Some(edit) = self.initial_edit.take() {
+                self.apply_initial_edit(&state, edit, window, cx);
+            }
+            if self.focus.is_focused(window) {
+                self.focus_editor(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn apply_initial_edit(
+        &mut self,
+        state: &Entity<EditorState>,
+        edit: InitialEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        state.update(cx, |s, cx| {
+            if let Some((line, col)) = edit.cursor {
+                s.set_cursor_position(Position::new(line - 1, col - 1), window, cx);
+            }
+            if let Some(text) = &edit.insert {
+                s.insert(text.clone(), window, cx);
+            }
+        });
+        // set_cursor_position はフォーカスを置くので、裏の窓では外す（点滅で描き直し続けないため）
+        if !window.is_window_active() {
+            self.refocus = true;
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    fn on_change(&mut self, uid: u64, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.uid == uid) else {
+            return;
+        };
+        let Some(state) = &tab.state else { return };
+        let dirty = *state.read(cx).text() != tab.saved;
+        let mut changed = false;
+        if dirty != tab.dirty {
+            tab.dirty = dirty;
+            changed = true;
+        }
+        // 編集したら仮のタブを固定にする（Zed と同じ）
+        if dirty && tab.preview {
+            tab.preview = false;
+            changed = true;
+        }
+        if changed {
+            cx.emit(EditorEvent::TabsChanged);
+            cx.notify();
+        }
+    }
+
+    // ---- 選ぶ・閉じる ----
+
+    pub fn activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        let changed = self.active != Some(i);
+        self.active = Some(i);
+        let uid = self.tabs[i].uid;
+        if changed {
+            // タブを選んだら外部の変更を調べる
+            self.check_external(uid, window, cx);
+            cx.emit(EditorEvent::TabsChanged);
+        }
+        cx.notify();
+    }
+
+    /// タブを閉じる。変更があれば Save / Don’t Save / Cancel を聞く。
+    pub fn request_close(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(i) else { return };
+        if !tab.dirty {
+            self.close_tab(tab.uid, window, cx);
+            return;
+        }
+        let uid = tab.uid;
+        let name = tab.name();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Do you want to save the changes you made to “{name}”?"),
+            Some("Your changes will be lost if you don’t save them."),
+            &[
+                PromptButton::ok("Save"),
+                PromptButton::new("Don’t Save"),
+                PromptButton::cancel("Cancel"),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(choice) = answer.await else { return };
+            match choice {
+                0 => {
+                    let Ok(task) =
+                        this.update(cx, |this, cx| this.save(uid, SaveMode::CheckConflict, cx))
+                    else {
+                        return;
+                    };
+                    if task.await {
+                        let _ =
+                            this.update_in(cx, |this, window, cx| this.close_tab(uid, window, cx));
+                    }
+                }
+                1 => {
+                    let _ = this.update_in(cx, |this, window, cx| this.close_tab(uid, window, cx));
+                }
+                _ => {}
+            }
+        })
+        .detach();
+    }
+
+    fn close_tab(&mut self, uid: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.tabs.iter().position(|t| t.uid == uid) else {
+            return;
+        };
+        let had_focus = self.contains_focus(window, cx);
+        self.tabs.remove(i);
+        self.active = match self.active {
+            _ if self.tabs.is_empty() => None,
+            Some(a) if a > i => Some(a - 1),
+            Some(a) if a == i => Some(i.min(self.tabs.len() - 1)),
+            other => other,
+        };
+        if let Some(a) = self.active {
+            self.activate(a, window, cx);
+        }
+        if had_focus {
+            self.focus_editor(window, cx);
+        }
+        cx.emit(EditorEvent::TabsChanged);
+        cx.notify();
+    }
+
+    /// 選んでいるタブを閉じる（⌘W。タブが無ければ `false`）。
+    pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.active {
+            Some(i) => {
+                self.request_close(i, window, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    // ---- 保存 ----
+
+    /// 選んでいるタブを保存する（⌘S）。
+    pub fn save_active(&mut self, cx: &mut Context<Self>) {
+        if let Some(uid) = self.active_tab().map(|t| t.uid) {
+            self.save(uid, SaveMode::CheckConflict, cx).detach();
+        }
+    }
+
+    /// 変更のあるタブを全部保存する。全部成功したら `true`。
+    pub fn save_all(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        let tasks: Vec<Task<bool>> = self
+            .tabs
+            .iter()
+            .filter(|t| t.dirty)
+            .map(|t| t.uid)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|uid| self.save(uid, SaveMode::CheckConflict, cx))
+            .collect();
+        cx.spawn(async move |_, _| {
+            let mut ok = true;
+            for t in tasks {
+                ok &= t.await;
+            }
+            ok
+        })
+    }
+
+    /// タブを保存する。成功したら `true`（衝突・失敗は帯に出す）。
+    fn save(&mut self, uid: u64, mode: SaveMode, cx: &mut Context<Self>) -> Task<bool> {
+        let Some(history) = self.history.clone() else {
+            cx.emit(EditorEvent::Notice(
+                "Cannot save: there is no settings folder for the save history.".into(),
+            ));
+            return Task::ready(false);
+        };
+        let log = self.log;
+        let Some(tab) = self.tab_mut(uid) else {
+            return Task::ready(false);
+        };
+        if tab.busy {
+            return Task::ready(false);
+        }
+        let (Some(state), Some(expected)) = (tab.state.clone(), tab.baseline.clone()) else {
+            return Task::ready(false);
+        };
+        if let Some(reason) = &tab.read_only {
+            if log {
+                stat("editor_save result=readonly");
+            }
+            let msg = format!("Cannot save. {reason}");
+            cx.emit(EditorEvent::Notice(msg));
+            return Task::ready(false);
+        }
+        let rope = state.read(cx).text().clone();
+        let bytes = tab.format.encode(&rope.to_string());
+        let path = tab.path.clone();
+        tab.busy = true;
+        let kind = match mode {
+            SaveMode::CheckConflict => RecordKind::Save,
+            SaveMode::Overwrite => RecordKind::Overwrite,
+        };
+        let task = cx.background_executor().spawn(async move {
+            teraclaw_editor::save(
+                SaveRequest {
+                    path: &path,
+                    bytes: &bytes,
+                    expected: &expected,
+                    mode,
+                    kind,
+                },
+                &history,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| this.finish_save(uid, rope, result, cx))
+                .unwrap_or(false)
+        })
+    }
+
+    fn finish_save(
+        &mut self,
+        uid: u64,
+        rope: Rope,
+        result: Result<teraclaw_editor::Saved, SaveError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let log = self.log;
+        let Some(tab) = self.tab_mut(uid) else {
+            return false;
+        };
+        tab.busy = false;
+        let name = tab.name();
+        let ok = match result {
+            Ok(saved) => {
+                tab.baseline = Some(saved.baseline);
+                tab.dirty = tab
+                    .state
+                    .as_ref()
+                    .is_some_and(|s| *s.read(cx).text() != rope);
+                tab.saved = rope;
+                tab.preview = false;
+                tab.banner = None;
+                if log {
+                    stat(&format!(
+                        "editor_save result=ok bytes={} record={}",
+                        tab.baseline.as_ref().map_or(0, |b| b.size),
+                        saved.record.is_some()
+                    ));
+                }
+                cx.emit(EditorEvent::Notice(
+                    saved
+                        .record_warning
+                        .unwrap_or_else(|| format!("Saved “{name}”")),
+                ));
+                cx.emit(EditorEvent::TabsChanged);
+                true
+            }
+            Err(SaveError::Conflict(c)) => {
+                if log {
+                    stat(&format!(
+                        "editor_save result=conflict deleted={}",
+                        c == Conflict::Deleted
+                    ));
+                }
+                tab.banner = Some(Banner::SaveConflict {
+                    deleted: c == Conflict::Deleted,
+                });
+                self.schedule_auto_resolve(uid, cx);
+                false
+            }
+            Err(e) => {
+                if log {
+                    stat(&format!("editor_save result=error reason={e:?}"));
+                }
+                tab.banner = Some(Banner::Error(e.to_string()));
+                false
+            }
+        };
+        cx.notify();
+        ok
+    }
+
+    /// 帯の選択肢を押す。
+    pub fn resolve(
+        &mut self,
+        uid: u64,
+        choice: Resolve,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab_mut(uid) else { return };
+        let banner = tab.banner.clone();
+        match (banner, choice) {
+            (Some(Banner::SaveConflict { .. }), Resolve::Overwrite) => {
+                tab.banner = None;
+                self.save(uid, SaveMode::Overwrite, cx).detach();
+            }
+            (Some(Banner::RevertConflict), Resolve::Overwrite) => {
+                tab.banner = None;
+                self.revert(uid, SaveMode::Overwrite, window, cx);
+            }
+            (Some(_), Resolve::Reload) => {
+                tab.banner = None;
+                self.reload(uid, window, cx);
+            }
+            (Some(_), _) => tab.banner = None,
+            (None, _) => {}
+        }
+        cx.notify();
+    }
+
+    fn schedule_auto_resolve(&mut self, uid: u64, cx: &mut Context<Self>) {
+        let Some((choice, after)) = self.auto_resolve.take() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs_f64(after.max(0.0)))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.pending_resolve = Some((uid, choice));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ---- 読み直し・外部の変更 ----
+
+    /// ディスクの内容で読み直す（編集中の内容は捨てる。帯の Reload）。
+    fn reload(&mut self, uid: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(uid) else { return };
+        let path = tab.path.clone();
+        let limits = self.limits;
+        let task = cx
+            .background_executor()
+            .spawn(async move { teraclaw_editor::open(&path, limits) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(o) => this.replace_text(uid, o, window, cx),
+                Err(e) => {
+                    if let Some(t) = this.tab_mut(uid) {
+                        t.banner = Some(Banner::Error(e.to_string()));
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 読み直した・戻した内容でエディタを置き換える（カーソルの行はできるだけ保つ）。
+    fn replace_text(
+        &mut self,
+        uid: u64,
+        o: teraclaw_editor::Opened,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab_mut(uid) else { return };
+        let Some(state) = tab.state.clone() else {
+            return;
+        };
+        let read_only = o.read_only.clone();
+        let saved = state.update(cx, |s, cx| {
+            let pos = s.cursor_position();
+            s.set_value(o.text, window, cx);
+            let max_line = s.text().lines_len().saturating_sub(1) as u32;
+            s.set_cursor_position(Position::new(pos.line.min(max_line), 0), window, cx);
+            s.text().clone()
+        });
+        if !window.is_window_active() {
+            self.refocus = true;
+            window.focus(&self.focus, cx);
+        }
+        if self.log {
+            stat(&format!("editor_reload lines={}", o.lines));
+        }
+        let Some(tab) = self.tab_mut(uid) else { return };
+        tab.saved = saved;
+        tab.format = o.format;
+        tab.baseline = Some(o.baseline);
+        tab.lines = o.lines;
+        tab.read_only = read_only;
+        tab.dirty = false;
+        tab.banner = None;
+        cx.emit(EditorEvent::TabsChanged);
+        cx.notify();
+    }
+
+    /// 外で変わったかを調べる（タブを選んだ時・窓が前面に戻った時）。変更が無ければ静かに読み直し、
+    /// 編集中なら帯で知らせる。
+    pub fn check_external(&mut self, uid: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(uid) else { return };
+        if tab.busy || !tab.loaded() {
+            return;
+        }
+        let Some(baseline) = tab.baseline.clone() else {
+            return;
+        };
+        let path = tab.path.clone();
+        let limits = self.limits;
+        let task = cx.background_executor().spawn(async move {
+            match teraclaw_editor::check_disk(&path, &baseline) {
+                Ok(DiskCheck::Changed { baseline, bytes }) => {
+                    let modified = baseline.modified;
+                    (
+                        Ok(DiskCheck::Changed {
+                            baseline,
+                            bytes: Vec::new(),
+                        }),
+                        Some(teraclaw_editor::decode(&bytes, modified, limits)),
+                    )
+                }
+                other => (other, None),
+            }
+        });
+        let log = self.log;
+        cx.spawn_in(window, async move |this, cx| {
+            let (check, decoded) = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(tab) = this.tab_mut(uid) else { return };
+                if tab.busy {
+                    return;
+                }
+                match check {
+                    Ok(DiskCheck::Unchanged) | Err(_) => {}
+                    Ok(DiskCheck::Deleted) => {
+                        if log {
+                            stat("editor_check result=deleted");
+                        }
+                        if tab.banner.is_none() {
+                            tab.banner = Some(Banner::ChangedOnDisk { deleted: true });
+                        }
+                    }
+                    Ok(DiskCheck::Changed { .. }) => {
+                        if log {
+                            stat(&format!("editor_check result=changed dirty={}", tab.dirty));
+                        }
+                        if tab.dirty {
+                            tab.banner = Some(Banner::ChangedOnDisk { deleted: false });
+                        } else {
+                            let name = tab.name();
+                            match decoded {
+                                Some(Ok(o)) => {
+                                    this.replace_text(uid, o, window, cx);
+                                    cx.emit(EditorEvent::Notice(format!(
+                                        "Reloaded “{name}” (it changed on disk)"
+                                    )));
+                                }
+                                Some(Err(e)) => tab.banner = Some(Banner::Error(e.to_string())),
+                                None => {}
+                            }
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 選んでいるタブで GPUI Kit の Enter のアクションを送る（試験用の `TERACLAW_UI_EDITOR_ENTER_AFTER`。
+    /// Return キーと同じ処理で、OS の合成イベントではない）。
+    pub fn press_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = self.active_state() {
+            state.update(cx, |s, cx| s.focus(window, cx));
+            window.dispatch_action(
+                Box::new(gpui_kit::component::input::Enter {
+                    secondary: false,
+                    shift: false,
+                }),
+                cx,
+            );
+        }
+    }
+
+    /// 選んでいるタブの外部の変更を調べる（試験用の `TERACLAW_UI_EDITOR_CHECK_AFTER`）。
+    pub fn check_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(uid) = self.active_tab().map(|t| t.uid) {
+            self.check_external(uid, window, cx);
+        }
+    }
+
+    // ---- 直前の保存の取り消し ----
+
+    /// Revert Last Save。編集中の変更があれば確認する（`confirm` が偽なら聞かない。試験用）。
+    pub fn revert_active(&mut self, confirm: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.active_tab() else { return };
+        let uid = tab.uid;
+        if !tab.loaded() {
+            return;
+        }
+        if confirm {
+            let name = tab.name();
+            let detail = if tab.dirty {
+                "The file on disk goes back to its content before your last save, and your unsaved edits in this tab are discarded. The current content is kept in the save history."
+            } else {
+                "The file on disk goes back to its content before your last save. The current content is kept in the save history."
+            };
+            let answer = window.prompt(
+                PromptLevel::Warning,
+                &format!("Revert “{name}” to before the last save?"),
+                Some(detail),
+                &[PromptButton::ok("Revert"), PromptButton::cancel("Cancel")],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                if matches!(answer.await, Ok(0)) {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.revert(uid, SaveMode::CheckConflict, window, cx)
+                    });
+                }
+            })
+            .detach();
+        } else {
+            self.revert(uid, SaveMode::CheckConflict, window, cx);
+        }
+    }
+
+    fn revert(&mut self, uid: u64, mode: SaveMode, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(history) = self.history.clone() else {
+            return;
+        };
+        let Some(tab) = self.tab_mut(uid) else { return };
+        if tab.busy {
+            return;
+        }
+        tab.busy = true;
+        let path = tab.path.clone();
+        let limits = self.limits;
+        let task = cx.background_executor().spawn(async move {
+            teraclaw_editor::revert_last(&path, mode, &history).map(|r| {
+                let decoded = teraclaw_editor::decode(&r.bytes, r.saved.baseline.modified, limits);
+                (r, decoded)
+            })
+        });
+        let log = self.log;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(tab) = this.tab_mut(uid) else { return };
+                tab.busy = false;
+                let name = tab.name();
+                match result {
+                    Ok((_, Ok(o))) => {
+                        if log {
+                            stat("editor_revert result=ok");
+                        }
+                        this.replace_text(uid, o, window, cx);
+                        cx.emit(EditorEvent::Notice(format!(
+                            "Reverted “{name}” to before the last save"
+                        )));
+                    }
+                    Ok((_, Err(e))) => {
+                        // 書き戻しは済んだが、その内容をエディタで開けない（バイナリ等）
+                        tab.banner = Some(Banner::Error(format!(
+                            "Reverted on disk, but the restored content cannot be shown: {e}"
+                        )));
+                    }
+                    Err(SaveError::Conflict(_)) => {
+                        if log {
+                            stat("editor_revert result=conflict");
+                        }
+                        tab.banner = Some(Banner::RevertConflict);
+                    }
+                    Err(e @ (SaveError::NothingToRevert | SaveError::NoContentToRestore)) => {
+                        if log {
+                            stat(&format!("editor_revert result=none reason={e:?}"));
+                        }
+                        cx.emit(EditorEvent::Notice(e.to_string()));
+                    }
+                    Err(e) => {
+                        if log {
+                            stat(&format!("editor_revert result=error reason={e:?}"));
+                        }
+                        tab.banner = Some(Banner::Error(e.to_string()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ---- 描画 ----
+
+    fn render_tab_bar(&self, cx: &mut Context<Self>) -> Div {
+        let t = cx.theme().clone();
+        let mut bar = h_flex()
+            .h(px(TAB_H))
+            .flex_none()
+            .w_full()
+            .bg(t.tab_bar)
+            .border_b_1()
+            .border_color(t.border)
+            .overflow_hidden();
+        if self.tabs.is_empty() {
+            return bar.child(
+                div()
+                    .h_full()
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .text_size(px(TEXT_SMALL + 1.0))
+                    .bg(t.tab_active)
+                    .text_color(t.tab_active_foreground)
+                    .mb(px(-1.0))
+                    .border_r_1()
+                    .border_color(t.border)
+                    .child("Editor"),
+            );
+        }
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let active = self.active == Some(i);
+            bar = bar.child(
+                h_flex()
+                    .id(("editor-tab", tab.uid))
+                    .h_full()
+                    .min_w(px(56.))
+                    .max_w(px(200.))
+                    .flex_shrink(1.0)
+                    .pl_2()
+                    .pr_1()
+                    .gap_1()
+                    .items_center()
+                    .border_r_1()
+                    .border_color(t.border)
+                    .cursor_pointer()
+                    .text_size(px(TEXT_SMALL + 1.0))
+                    .when(active, |d| {
+                        d.bg(t.tab_active)
+                            .text_color(t.tab_active_foreground)
+                            .mb(px(-1.0))
+                    })
+                    .when(!active, |d| {
+                        d.bg(t.tab)
+                            .text_color(t.tab_foreground)
+                            .hover(|s| s.bg(t.list_hover))
+                    })
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.activate(i, window, cx);
+                        // タブのダブルクリックで仮のタブを固定にする（Zed と同じ）
+                        if ev.click_count() >= 2
+                            && let Some(t) = this.tabs.get_mut(i)
+                            && t.preview
+                        {
+                            t.preview = false;
+                            cx.emit(EditorEvent::TabsChanged);
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(tab.preview, |d| d.italic())
+                            .when(tab.load_error.is_some(), |d| d.text_color(t.danger))
+                            .child(tab.name()),
+                    )
+                    .when(tab.dirty, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(t.foreground.opacity(0.7)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(("editor-tab-close", tab.uid))
+                            .flex_none()
+                            .p_0p5()
+                            .rounded_sm()
+                            .hover(|s| s.bg(t.muted))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.request_close(i, window, cx);
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/close.svg")
+                                    .size(px(10.))
+                                    .text_color(t.muted_foreground),
+                            ),
+                    ),
+            );
+        }
+        bar
+    }
+
+    /// タブの下のパスの行（Zed のパンくずに相当）と、読み取り専用の印。
+    fn render_path_row(&self, tab: &EditorTab, cx: &mut Context<Self>) -> Div {
+        let t = cx.theme().clone();
+        let shown = tab
+            .root
+            .as_deref()
+            .and_then(|r| {
+                teraclaw_files::relative_path(r, &tab.path).map(|rel| {
+                    format!(
+                        "{} / {}",
+                        teraclaw_files::folder_label(r),
+                        rel.replace('/', " / ")
+                    )
+                })
+            })
+            .unwrap_or_else(|| tab.path.display().to_string());
+        h_flex()
+            .h(px(22.))
+            .flex_none()
+            .w_full()
+            .px_2()
+            .gap_2()
+            .items_center()
+            .border_b_1()
+            .border_color(t.border.opacity(0.6))
+            .text_size(px(TEXT_SMALL))
+            .text_color(t.muted_foreground)
+            .child(div().flex_1().min_w_0().truncate().child(shown))
+            .when_some(tab.read_only.as_ref(), |d, r| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px_1()
+                        .rounded_sm()
+                        .bg(t.muted)
+                        .child(match r {
+                            ReadOnlyReason::TooManyLines { .. } => "Read-only (large file)",
+                            ReadOnlyReason::NoWritePermission => "Read-only",
+                            ReadOnlyReason::Locked => "Locked",
+                        }),
+                )
+            })
+    }
+
+    fn render_banner(&self, tab: &EditorTab, cx: &mut Context<Self>) -> Option<Div> {
+        let t = cx.theme().clone();
+        let uid = tab.uid;
+        let (text, buttons, danger): (String, Vec<(&'static str, Resolve, bool)>, bool) =
+            match tab.banner.as_ref()? {
+                Banner::SaveConflict { deleted: false } => (
+                    "Not saved: this file changed on disk after you opened it. Reload discards your edits; Overwrite replaces the file (its current content is kept in the save history).".into(),
+                    vec![
+                        ("Reload", Resolve::Reload, false),
+                        ("Overwrite", Resolve::Overwrite, true),
+                        ("Cancel", Resolve::Cancel, false),
+                    ],
+                    false,
+                ),
+                Banner::SaveConflict { deleted: true } => (
+                    "Not saved: this file was deleted on disk. Overwrite creates it again with your content.".into(),
+                    vec![
+                        ("Overwrite", Resolve::Overwrite, true),
+                        ("Cancel", Resolve::Cancel, false),
+                    ],
+                    false,
+                ),
+                Banner::RevertConflict => (
+                    "Not reverted: this file changed on disk after your last save. Overwrite reverts anyway (the current content is kept in the save history).".into(),
+                    vec![
+                        ("Overwrite", Resolve::Overwrite, true),
+                        ("Cancel", Resolve::Cancel, false),
+                    ],
+                    false,
+                ),
+                Banner::ChangedOnDisk { deleted: false } => (
+                    "This file changed on disk. Your unsaved edits are kept.".into(),
+                    vec![
+                        ("Reload", Resolve::Reload, false),
+                        ("Keep My Edits", Resolve::Cancel, false),
+                    ],
+                    false,
+                ),
+                Banner::ChangedOnDisk { deleted: true } => (
+                    "This file was deleted on disk. Your content is kept in this tab; saving creates the file again after you confirm.".into(),
+                    vec![("Dismiss", Resolve::Cancel, false)],
+                    false,
+                ),
+                Banner::Error(e) => (e.clone(), vec![("Dismiss", Resolve::Cancel, false)], true),
+            };
+        let mut row = h_flex()
+            .w_full()
+            .flex_none()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .items_center()
+            .bg(if danger {
+                t.danger.opacity(0.12)
+            } else {
+                t.warning.opacity(0.15)
+            })
+            .border_b_1()
+            .border_color(if danger {
+                t.danger.opacity(0.4)
+            } else {
+                t.warning.opacity(0.5)
+            })
+            .text_size(px(TEXT_SMALL + 1.0))
+            .child(
+                svg()
+                    .path("icons/triangle-alert.svg")
+                    .size(px(13.))
+                    .flex_none()
+                    .text_color(if danger { t.danger } else { t.warning }),
+            )
+            .child(div().flex_1().min_w_0().child(text));
+        for (label, choice, primary) in buttons {
+            let b = Button::new(SharedString::from(format!("banner-{uid}-{label}")))
+                .label(label)
+                .xsmall()
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.resolve(uid, choice, window, cx)),
+                );
+            row = row.child(if primary { b.warning() } else { b });
+        }
+        Some(row)
+    }
+
+    fn render_empty(&self, cx: &mut Context<Self>) -> Div {
+        let t = cx.theme().clone();
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .px_4()
+            .text_color(t.muted_foreground)
+            .child(div().text_size(px(TEXT)).child("No file open"))
+            .child(
+                div()
+                    .text_size(px(TEXT_SMALL))
+                    .opacity(0.8)
+                    .text_center()
+                    .child("Click a file in Files to open it (double-click keeps the tab open)."),
+            )
+    }
+}
+
+impl EditorPanel {
+    /// 自動の選択（`pending_resolve`）を当てる（描画の中で、窓を受け取ってから行う）。
+    fn take_pending_resolve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((uid, choice)) = self.pending_resolve.take() {
+            self.resolve(uid, choice, window, cx);
+        }
+    }
+}
+
+impl Render for EditorPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.take_pending_resolve(window, cx);
+        let t = cx.theme().clone();
+        let mut root = v_flex()
+            .id("editor-panel")
+            .key_context("EditorPanel")
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(t.background)
+            .child(self.render_tab_bar(cx));
+        let Some(tab) = self.active_tab() else {
+            return root.child(self.render_empty(cx));
+        };
+        root = root.child(self.render_path_row(tab, cx));
+        if let Some(b) = self.render_banner(tab, cx) {
+            root = root.child(b);
+        }
+        let body: AnyElement = match (&tab.state, &tab.load_error) {
+            (_, Some(err)) => v_flex()
+                .flex_1()
+                .min_h_0()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .px_4()
+                .text_color(t.muted_foreground)
+                .child(div().text_size(px(TEXT)).child("Cannot open this file"))
+                .child(
+                    div()
+                        .text_size(px(TEXT_SMALL))
+                        .opacity(0.9)
+                        .text_center()
+                        .child(err.clone()),
+                )
+                .into_any_element(),
+            (Some(state), None) => div()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    Editor::new(state)
+                        .h_full()
+                        .bordered(false)
+                        .readonly(tab.read_only.is_some()),
+                )
+                .into_any_element(),
+            (None, None) => v_flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .text_color(t.muted_foreground)
+                .text_size(px(TEXT_SMALL))
+                .child("Opening…")
+                .into_any_element(),
+        };
+        root.child(body)
+    }
+}
+
+/// パスを開く指定（絶対パスか、`base` からの相対）をパスにする。
+pub fn resolve_spec(spec: &str, base: Option<&Path>) -> PathBuf {
+    let p = PathBuf::from(spec);
+    if p.is_absolute() {
+        return p;
+    }
+    match base {
+        Some(b) => b.join(p),
+        None => p,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Resolve, resolve_spec};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn open_specs_are_absolute_or_relative_to_the_folder() {
+        assert_eq!(
+            resolve_spec("/a/b.rs", Some(Path::new("/r"))),
+            PathBuf::from("/a/b.rs")
+        );
+        assert_eq!(
+            resolve_spec("src/main.rs", Some(Path::new("/r"))),
+            PathBuf::from("/r/src/main.rs")
+        );
+        assert_eq!(resolve_spec("x.md", None), PathBuf::from("x.md"));
+    }
+
+    #[test]
+    fn resolve_choices() {
+        assert_eq!(Resolve::parse("overwrite"), Some(Resolve::Overwrite));
+        assert_eq!(Resolve::parse("reload"), Some(Resolve::Reload));
+        assert_eq!(Resolve::parse("cancel"), Some(Resolve::Cancel));
+        assert_eq!(Resolve::parse("x"), None);
+    }
+}

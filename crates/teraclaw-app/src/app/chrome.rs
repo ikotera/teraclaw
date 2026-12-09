@@ -55,40 +55,6 @@ pub fn state_icon(state: SessionState, size: f32, cx: &App) -> Svg {
         .text_color(state_color(state, cx))
 }
 
-/// タブの帯（`tabs` の最初を選択中として描く。中身は S3・S4）。
-pub fn tab_bar(tabs: &[&'static str], cx: &App) -> Div {
-    let t = cx.theme();
-    let mut bar = h_flex()
-        .h(px(TAB_H))
-        .flex_none()
-        .w_full()
-        .bg(t.tab_bar)
-        .border_b_1()
-        .border_color(t.border)
-        .overflow_hidden();
-    for (i, name) in tabs.iter().enumerate() {
-        let active = i == 0;
-        bar = bar.child(
-            div()
-                .h_full()
-                .px_3()
-                .flex()
-                .items_center()
-                .text_size(px(TEXT_SMALL + 1.0))
-                .border_r_1()
-                .border_color(t.border)
-                .when(active, |d| {
-                    d.bg(t.tab_active)
-                        .text_color(t.tab_active_foreground)
-                        .mb(px(-1.0))
-                })
-                .when(!active, |d| d.bg(t.tab).text_color(t.tab_foreground))
-                .child(*name),
-        );
-    }
-    bar
-}
-
 /// 中身の無い区画の控えめな表示。
 pub fn placeholder(title: &'static str, note: &'static str, cx: &App) -> Div {
     let t = cx.theme();
@@ -349,11 +315,30 @@ impl Workspace {
                     .child(center),
             )
             .child(
-                div()
+                h_flex()
                     .flex_1()
-                    .flex()
+                    .min_w_0()
+                    .gap_3()
                     .justify_end()
-                    .child(format!("v{}", teraclaw_core::VERSION)),
+                    .when_some(self.editor.read(cx).status(cx), |d, st| {
+                        // 選んでいるエディタのタブ: カーソルの行・桁、改行コード、言語
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_color(t.foreground)
+                                .child(format!("Ln {}, Col {}", st.line, st.column)),
+                        )
+                        .child(div().flex_none().child(st.line_ending))
+                        .child(div().flex_none().child(st.language))
+                        .when(st.read_only, |d| {
+                            d.child(div().flex_none().child("Read-only"))
+                        })
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(format!("v{}", teraclaw_core::VERSION)),
+                    ),
             )
     }
 }

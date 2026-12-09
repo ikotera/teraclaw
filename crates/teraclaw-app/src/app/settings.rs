@@ -36,6 +36,30 @@
 //! - `TERACLAW_DEMO_STREAM_CPS=300`・`TERACLAW_DEMO_SKIP_APPROVAL=1` : デモの台本の流し込みの速さ・承認を飛ばす
 //! - `TERACLAW_DEMO_SUMMARY_ONLY=1` : デモの承認の要求を古い gateway の形（要約だけ）で出す
 //!
+//! F の Files と D のエディタ（S4a。合成イベントを使わずに確かめるため）:
+//! - `TERACLAW_UI_FILES_OPEN=/path/a,/path/b` : 開くフォルダのタブ（保存したタブより優先）
+//! - `TERACLAW_UI_FILES_ACTIVE=N`  : 選ぶフォルダのタブ
+//! - `TERACLAW_UI_FILES_EXPAND=src,src/app` : 選んだタブで展開するフォルダ（ルートからの相対）
+//! - `TERACLAW_UI_FILES_SELECT=src/main.rs` : 選んだタブで選ぶ項目（ルートからの相対）
+//! - `TERACLAW_UI_FILES_HIDE=1`    : 隠し項目と .gitignore の対象を出さない（既定は薄く出す）
+//! - `TERACLAW_UI_FILES_MODE=git`  : F を Git の表示にする
+//! - `TERACLAW_UI_RESTORE_FILES=0` : 保存した F と D のタブを復元しない
+//! - `TERACLAW_UI_EDITOR_OPEN=a.rs,b.md` : 固定のタブで開くファイル（絶対パスか、選んだフォルダのタブからの相対）
+//! - `TERACLAW_UI_EDITOR_PREVIEW=c.py` : 仮のタブで開くファイル
+//! - `TERACLAW_UI_EDITOR_ACTIVE=N` : 選ぶエディタのタブ
+//! - `TERACLAW_UI_EDITOR_CURSOR=行:桁` : 選んだタブのカーソル（1 から）
+//! - `TERACLAW_UI_EDITOR_INSERT=文` : 選んだタブのカーソルの位置に文字を入れる（`\n` は改行）
+//! - `TERACLAW_UI_EDITOR_ENTER_AFTER=秒` : その秒数の後に、選んだタブで GPUI Kit の Enter のアクションを
+//!   1 回送る（Return キーと同じ処理。OS の合成イベントではない。打った改行の形を確かめるため）
+//! - `TERACLAW_UI_EDITOR_SAVE_AFTER=秒` : その秒数の後に選んだタブを保存する（⌘S と同じ）
+//! - `TERACLAW_UI_EDITOR_RESOLVE=overwrite|reload|cancel`・`TERACLAW_UI_EDITOR_RESOLVE_AFTER=秒` :
+//!   衝突の帯が出たら、その秒数の後にその選択肢を押す
+//! - `TERACLAW_UI_EDITOR_REVERT_AFTER=秒` : その秒数の後に Revert Last Save を行う（確認は出さない）
+//! - `TERACLAW_UI_EDITOR_CHECK_AFTER=秒` : その秒数の後に外部の変更を調べる（窓が前面に戻ったときと同じ）
+//! - `TERACLAW_UI_EDITOR_CLOSE_AFTER=秒` : その秒数の後に選んだタブを閉じる（変更があれば確認を出す）
+//! - `TERACLAW_UI_FOCUS=editor|files` : 起動後にフォーカスを置く区画
+//! - `TERACLAW_EDITOR_LOG=1`       : 開く・保存・取り消しの結果を標準エラーに `TERACLAW_STAT` で出す（本文は出さない）
+//!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
@@ -77,6 +101,83 @@ pub struct Settings {
     pub no_app_nap: bool,
     pub fetch_foreground: bool,
     pub chat: ChatSettings,
+    pub files: FilesSettings,
+}
+
+/// F の Files と D のエディタの初期状態と自動の操作（S4a）。
+#[derive(Clone, Debug, Default)]
+pub struct FilesSettings {
+    pub open: Vec<String>,
+    pub active: Option<usize>,
+    pub expand: Vec<String>,
+    pub select: Option<String>,
+    pub hide: bool,
+    pub git_mode: bool,
+    pub restore: bool,
+    pub editor_open: Vec<String>,
+    pub editor_preview: Option<String>,
+    pub editor_active: Option<usize>,
+    pub editor_cursor: Option<(u32, u32)>,
+    pub editor_insert: Option<String>,
+    pub save_after: Option<f64>,
+    pub enter_after: Option<f64>,
+    pub resolve: Option<String>,
+    pub resolve_after: f64,
+    pub revert_after: Option<f64>,
+    pub check_after: Option<f64>,
+    pub close_after: Option<f64>,
+    pub focus: Option<String>,
+    pub log: bool,
+}
+
+impl FilesSettings {
+    fn from_env() -> Self {
+        let list = |k: &str| -> Vec<String> {
+            var(k)
+                .map(|v| {
+                    v.split(',')
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            open: list("TERACLAW_UI_FILES_OPEN"),
+            active: parse("TERACLAW_UI_FILES_ACTIVE"),
+            expand: list("TERACLAW_UI_FILES_EXPAND"),
+            select: var("TERACLAW_UI_FILES_SELECT"),
+            hide: flag("TERACLAW_UI_FILES_HIDE"),
+            git_mode: var("TERACLAW_UI_FILES_MODE").is_some_and(|v| v == "git"),
+            restore: var("TERACLAW_UI_RESTORE_FILES").is_none_or(|v| v != "0"),
+            editor_open: list("TERACLAW_UI_EDITOR_OPEN"),
+            editor_preview: var("TERACLAW_UI_EDITOR_PREVIEW"),
+            editor_active: parse("TERACLAW_UI_EDITOR_ACTIVE"),
+            editor_cursor: var("TERACLAW_UI_EDITOR_CURSOR").and_then(|v| parse_cursor(&v)),
+            // 環境変数では改行を書きにくいので `\n` を改行にする
+            editor_insert: std::env::var("TERACLAW_UI_EDITOR_INSERT")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(|v| v.replace("\\n", "\n")),
+            save_after: parse("TERACLAW_UI_EDITOR_SAVE_AFTER"),
+            enter_after: parse("TERACLAW_UI_EDITOR_ENTER_AFTER"),
+            resolve: var("TERACLAW_UI_EDITOR_RESOLVE"),
+            resolve_after: parse("TERACLAW_UI_EDITOR_RESOLVE_AFTER").unwrap_or(1.0),
+            revert_after: parse("TERACLAW_UI_EDITOR_REVERT_AFTER"),
+            check_after: parse("TERACLAW_UI_EDITOR_CHECK_AFTER"),
+            close_after: parse("TERACLAW_UI_EDITOR_CLOSE_AFTER"),
+            focus: var("TERACLAW_UI_FOCUS"),
+            log: flag("TERACLAW_EDITOR_LOG"),
+        }
+    }
+}
+
+/// `12:5` → (12, 5)（1 から）。
+pub fn parse_cursor(s: &str) -> Option<(u32, u32)> {
+    let (l, c) = s.split_once(':').unwrap_or((s, "1"));
+    let l: u32 = l.trim().parse().ok()?;
+    let c: u32 = c.trim().parse().ok()?;
+    (l >= 1 && c >= 1).then_some((l, c))
 }
 
 /// 会話の初期状態と自動の操作。
@@ -171,6 +272,7 @@ impl Settings {
             no_app_nap: flag("TERACLAW_NO_APP_NAP"),
             fetch_foreground: flag("TERACLAW_FETCH_FOREGROUND"),
             chat: ChatSettings::from_env(),
+            files: FilesSettings::from_env(),
         }
     }
 
@@ -211,7 +313,15 @@ pub fn parse_layout(s: &str) -> Vec<(String, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_layout, parse_size};
+    use super::{parse_cursor, parse_layout, parse_size};
+
+    #[test]
+    fn cursors() {
+        assert_eq!(parse_cursor("12:5"), Some((12, 5)));
+        assert_eq!(parse_cursor("3"), Some((3, 1)));
+        assert_eq!(parse_cursor("0:1"), None);
+        assert_eq!(parse_cursor("x"), None);
+    }
 
     #[test]
     fn sizes_and_layouts() {

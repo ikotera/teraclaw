@@ -28,13 +28,15 @@ use teraclaw_core::ui_state::{Boundary, PaneLayout, ResolvedLayout, UiState, Win
 use teraclaw_core::{Backend, Timestamp};
 
 use super::chat::{ChatEvent, ChatPanel};
-use super::chrome::{self, STATUS_H, TAB_H, placeholder, tab_bar};
+use super::chrome::{self, STATUS_H, TAB_H, placeholder};
+use super::editor::{EditorEvent, EditorPanel, InitialEdit, Resolve, resolve_spec};
+use super::files::{FilesEvent, FilesPanel};
 use super::settings::Settings;
 use super::{
     About, AssignProject, CloseTab, CloseWindow, CopySessionId, FocusList, FocusSearch,
-    MinimizeWindow, NewChat, NextApproval, OpenSelected, PairWithGateway,
-    Refresh, SelectNext, SelectPrev, SetFacet, SortProject, SortUpdated, ToggleArchive, ToggleSort,
-    Unassign, Undo, ZoomWindow,
+    MinimizeWindow, NewChat, NextApproval, OpenFolder, OpenSelected, PairWithGateway, Refresh,
+    RevertLastSave, Save, SelectNext, SelectPrev, SetFacet, ShowProjectInFiles, SortProject,
+    SortUpdated, ToggleArchive, ToggleHiddenFiles, ToggleSort, Unassign, Undo, ZoomWindow,
 };
 use crate::data::{Command, Snapshot, Worker};
 use crate::demo::DemoBackend;
@@ -159,6 +161,10 @@ pub struct Workspace {
     main_started: Instant,
     /// C チャット。
     pub chat: Entity<ChatPanel>,
+    /// F の Files（S4a）。
+    pub files: Entity<FilesPanel>,
+    /// D のエディタ（S4a）。
+    pub editor: Entity<EditorPanel>,
     /// 起動時の指定（`TERACLAW_UI_OPEN` など）を当てたか。
     initial_chat_done: bool,
     /// 一覧が届いたので、次の描画で起動時の指定を当てる。
@@ -279,7 +285,7 @@ impl Workspace {
             // 承認待ちの会話があれば、確認してから閉じる（閉じると gateway が拒否する）
             let ask = entity
                 .update(cx, |this, cx| {
-                    !this.close_confirmed && this.chat.read(cx).pending_approvals() > 0
+                    !this.close_confirmed && this.needs_close_confirm(cx)
                 })
                 .unwrap_or(false);
             if ask {
@@ -311,6 +317,42 @@ impl Workspace {
             let active = ui.active_tab;
             Self::restore_tabs(&chat, &stores, &saved, active, window, cx);
         }
+
+        // F の Files と D のエディタ（S4a）
+        let fs = settings.files.clone();
+        let files = cx.new(|cx| FilesPanel::new(fs.hide || ui.files.hide_dimmed, fs.git_mode, cx));
+        let history = stores
+            .dir
+            .as_deref()
+            .map(teraclaw_editor::History::in_config_dir);
+        let auto_resolve = fs
+            .resolve
+            .as_deref()
+            .and_then(Resolve::parse)
+            .map(|r| (r, fs.resolve_after));
+        let initial_edit =
+            (fs.editor_cursor.is_some() || fs.editor_insert.is_some()).then(|| InitialEdit {
+                cursor: fs.editor_cursor,
+                insert: fs.editor_insert.clone(),
+            });
+        let editor =
+            cx.new(|cx| EditorPanel::new(history, fs.log, auto_resolve, initial_edit, window, cx));
+        subs.push(
+            cx.subscribe_in(&files, window, |this, _, ev: &FilesEvent, window, cx| {
+                this.on_files_event(ev, window, cx)
+            }),
+        );
+        subs.push(cx.subscribe_in(
+            &editor,
+            window,
+            |this, _, ev: &EditorEvent, _, cx| match ev {
+                EditorEvent::TabsChanged => this.save_ui_state_later(cx),
+                EditorEvent::Notice(n) => this.set_notice(n.clone(), cx),
+            },
+        ));
+        // 開いたファイルのカーソル・状態を G に出す
+        subs.push(cx.observe(&editor, |_, _, cx| cx.notify()));
+        Self::restore_files_and_editor(&fs, &ui, &files, &editor, window, cx);
 
         let mut tasks = Vec::new();
         let snapshot_task = Self::receive_snapshots(worker.snapshots, cx);
@@ -355,6 +397,7 @@ impl Workspace {
                 });
             }));
         }
+        Self::schedule_editor_automation(&fs, &mut tasks, window, cx);
         for w in &stores.warnings {
             eprintln!("teraclaw: {w}");
         }
@@ -393,6 +436,8 @@ impl Workspace {
             measure: Measure::default(),
             main_started,
             chat,
+            files,
+            editor,
             initial_chat_done: false,
             pending_initial_chat: false,
             close_confirmed: false,
@@ -673,6 +718,8 @@ impl Workspace {
 
     /// 開いているタブを ui-state に写す。
     fn capture_tabs(&mut self, cx: &App) {
+        self.ui.files = self.files.read(cx).saved();
+        self.ui.editor = self.editor.read(cx).saved();
         if !self.chat.read(cx).has_backend() {
             return;
         }
@@ -835,7 +882,7 @@ impl Workspace {
     }
 
     fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_confirmed && self.chat.read(cx).pending_approvals() > 0 {
+        if !self.close_confirmed && self.needs_close_confirm(cx) {
             self.confirm_close(false, window, cx);
             return;
         }
@@ -851,6 +898,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let dirty = self.editor.read(cx).dirty_count();
+        if dirty > 0 {
+            self.confirm_unsaved(quit, dirty, window, cx);
+            return;
+        }
+        self.confirm_close_approvals(quit, window, cx);
+    }
+
+    /// 承認待ちの会話があるときの、窓を閉じる・終了の確認。
+    fn confirm_close_approvals(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let n = self.chat.read(cx).pending_approvals();
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -881,7 +938,7 @@ impl Workspace {
 
     /// 終了（⌘Q）。承認待ちの会話があれば確認する。
     pub(super) fn on_quit(&mut self, _: &super::Quit, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_confirmed && self.chat.read(cx).pending_approvals() > 0 {
+        if !self.close_confirmed && self.needs_close_confirm(cx) {
             self.confirm_close(true, window, cx);
             return;
         }
@@ -939,9 +996,23 @@ impl Workspace {
             .and_then(|p| self.stores.projects.project(p))
             .map(|p| p.folder.clone());
         self.chat.update(cx, |c, cx| {
-            c.open_session(id.clone(), title, project, cwd, state, true, window, cx);
+            c.open_session(
+                id.clone(),
+                title,
+                project,
+                cwd.clone(),
+                state,
+                true,
+                window,
+                cx,
+            );
             c.jump_to_approval(Some(&id), window, cx);
         });
+        // 会話のプロジェクトのフォルダを F に出す（読めなければ黙って閉じる）
+        if let Some(folder) = cwd {
+            self.files
+                .update(cx, |f, cx| f.add_folder(folder, true, cx));
+        }
     }
 
     fn on_open_selected(&mut self, _: &OpenSelected, window: &mut Window, cx: &mut Context<Self>) {
@@ -958,6 +1029,18 @@ impl Workspace {
     }
 
     fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        // ⌘W はフォーカスのある区画のタブを閉じる（エディタ・Files。それ以外は今までどおり C）
+        if self.editor.read(cx).contains_focus(window, cx) {
+            let closed = self.editor.update(cx, |e, cx| e.close_active(window, cx));
+            if closed {
+                return;
+            }
+        } else if self.files.read(cx).focus.contains_focused(window, cx) {
+            let closed = self.files.update(cx, |f, cx| f.close_active(cx));
+            if closed {
+                return;
+            }
+        }
         let closed = self.chat.update(cx, |c, cx| c.close_active(window, cx));
         if !closed {
             self.on_close_window(&CloseWindow, window, cx);
@@ -1154,8 +1237,265 @@ impl Workspace {
                 Box::new(ToggleArchive),
             )
             .separator()
+            .menu_with_disabled(
+                "Show Project Folder in Files",
+                current.is_none(),
+                Box::new(ShowProjectInFiles),
+            )
+            .separator()
             .menu("Copy ID", Box::new(CopySessionId));
         menu.show(at, window, cx);
+    }
+
+    // ---- F の Files と D のエディタ（S4a） ----
+
+    /// 保存したタブを戻す（`TERACLAW_UI_FILES_OPEN`・`TERACLAW_UI_EDITOR_OPEN` があればそちらを使う）。
+    fn restore_files_and_editor(
+        fs: &super::settings::FilesSettings,
+        ui: &UiState,
+        files: &Entity<FilesPanel>,
+        editor: &Entity<EditorPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !fs.open.is_empty() {
+            files.update(cx, |f, cx| {
+                for (i, dir) in fs.open.iter().enumerate() {
+                    let is_active = fs.active.unwrap_or(0) == i;
+                    if is_active {
+                        f.add_folder_expanded(
+                            PathBuf::from(dir),
+                            &fs.expand,
+                            fs.select.as_deref(),
+                            cx,
+                        );
+                    } else {
+                        f.add_folder(PathBuf::from(dir), false, cx);
+                    }
+                }
+                if let Some(a) = fs.active {
+                    f.activate(a, cx);
+                }
+            });
+        } else if fs.restore {
+            files.update(cx, |f, cx| f.restore(&ui.files, cx));
+        }
+        let base = files.read(cx).active_root();
+        if !fs.editor_open.is_empty() || fs.editor_preview.is_some() {
+            editor.update(cx, |e, cx| {
+                for spec in &fs.editor_open {
+                    let path = resolve_spec(spec, base.as_deref());
+                    e.open_file(path, base.clone(), false, true, window, cx);
+                }
+                if let Some(spec) = &fs.editor_preview {
+                    let path = resolve_spec(spec, base.as_deref());
+                    e.open_file(path, base.clone(), true, true, window, cx);
+                }
+                if let Some(a) = fs.editor_active {
+                    e.activate(a, window, cx);
+                }
+            });
+        } else if fs.restore {
+            let saved = ui.editor.clone();
+            let roots: Vec<Option<PathBuf>> = saved
+                .tabs
+                .iter()
+                .map(|t| files.read(cx).root_for(&t.path))
+                .collect();
+            editor.update(cx, |e, cx| {
+                for (i, (t, root)) in saved.tabs.iter().zip(roots).enumerate() {
+                    let activate = saved.active == Some(i);
+                    e.open_file(t.path.clone(), root, t.preview, activate, window, cx);
+                }
+            });
+        }
+        // 起動後のフォーカス（TERACLAW_UI_FOCUS）
+        match fs.focus.as_deref() {
+            Some("editor") => {
+                let editor = editor.clone();
+                window.defer(cx, move |window, cx| {
+                    editor.update(cx, |e, cx| e.focus_editor(window, cx));
+                });
+            }
+            Some("files") => {
+                let focus = files.read(cx).focus.clone();
+                window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            }
+            _ => {}
+        }
+    }
+
+    /// 試験用の自動の操作（保存・取り消し・外部の変更の調べ・閉じる）を時間で起こす。
+    fn schedule_editor_automation(
+        fs: &super::settings::FilesSettings,
+        tasks: &mut Vec<Task<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[derive(Clone, Copy)]
+        enum Op {
+            Enter,
+            Save,
+            Revert,
+            Check,
+            Close,
+        }
+        let ops = [
+            (fs.enter_after, Op::Enter),
+            (fs.save_after, Op::Save),
+            (fs.revert_after, Op::Revert),
+            (fs.check_after, Op::Check),
+            (fs.close_after, Op::Close),
+        ];
+        for (after, op) in ops {
+            let Some(after) = after else { continue };
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(after.max(0.0)))
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.editor.update(cx, |e, cx| match op {
+                        Op::Enter => e.press_enter(window, cx),
+                        Op::Save => e.save_active(cx),
+                        Op::Revert => e.revert_active(false, window, cx),
+                        Op::Check => e.check_active(window, cx),
+                        Op::Close => {
+                            e.close_active(window, cx);
+                        }
+                    })
+                });
+            }));
+        }
+    }
+
+    fn on_files_event(&mut self, ev: &FilesEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            FilesEvent::OpenFile {
+                path,
+                root,
+                preview,
+            } => {
+                let (path, root, preview) = (path.clone(), root.clone(), *preview);
+                self.editor.update(cx, |e, cx| {
+                    e.open_file(path, Some(root), preview, true, window, cx)
+                });
+            }
+            FilesEvent::StateChanged => self.save_ui_state_later(cx),
+            FilesEvent::Notice(n) => self.set_notice(n.clone(), cx),
+        }
+    }
+
+    fn on_save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |e, cx| e.save_active(cx));
+    }
+
+    fn on_revert_last_save(
+        &mut self,
+        _: &RevertLastSave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor
+            .update(cx, |e, cx| e.revert_active(true, window, cx));
+    }
+
+    fn on_open_folder(&mut self, _: &OpenFolder, _: &mut Window, cx: &mut Context<Self>) {
+        self.files.update(cx, |f, cx| f.prompt_open_folder(cx));
+    }
+
+    fn on_toggle_hidden_files(
+        &mut self,
+        _: &ToggleHiddenFiles,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.files.update(cx, |f, cx| f.toggle_hidden(cx));
+    }
+
+    /// B の右クリック「Show Project Folder in Files」。
+    fn on_show_project_in_files(
+        &mut self,
+        _: &ShowProjectInFiles,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self.target() else { return };
+        let folder = self
+            .stores
+            .projects
+            .project_of(&key.backend, &key.session_id)
+            .and_then(|p| self.stores.projects.project(p))
+            .map(|p| p.folder.clone());
+        self.context_target = None;
+        match folder {
+            Some(f) => self
+                .files
+                .update(cx, |files, cx| files.add_folder(f, false, cx)),
+            None => self.set_notice("This session has no project folder".into(), cx),
+        }
+    }
+
+    /// 閉じる・終了の前に確認が要るか（承認待ちの会話・保存していない編集）。
+    fn needs_close_confirm(&self, cx: &App) -> bool {
+        self.chat.read(cx).pending_approvals() > 0 || self.editor.read(cx).dirty_count() > 0
+    }
+
+    /// 保存していない編集があるときの、閉じる・終了の確認（Save All / Don’t Save / Cancel）。
+    fn confirm_unsaved(
+        &mut self,
+        quit: bool,
+        n: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!(
+                "Do you want to save the changes you made to {n} file{}?",
+                if n == 1 { "" } else { "s" }
+            ),
+            Some("Your changes will be lost if you don’t save them."),
+            &[
+                PromptButton::ok("Save All"),
+                PromptButton::new("Don’t Save"),
+                PromptButton::cancel("Cancel"),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(choice) = answer.await else { return };
+            let proceed = match choice {
+                0 => {
+                    let Ok(task) = this.update(cx, |this, cx| {
+                        this.editor.update(cx, |e, cx| e.save_all(cx))
+                    }) else {
+                        return;
+                    };
+                    task.await
+                }
+                1 => true,
+                _ => false,
+            };
+            if !proceed {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                // 編集は片付いた。承認待ちの会話があれば、続けてその確認を出す
+                if this.chat.read(cx).pending_approvals() > 0 {
+                    this.confirm_close_approvals(quit, window, cx);
+                    return;
+                }
+                this.close_confirmed = true;
+                this.ui.window = Some(rect_of(window.window_bounds()));
+                this.save_ui_state_now(cx);
+                if quit {
+                    cx.quit();
+                } else {
+                    window.remove_window();
+                }
+            });
+        })
+        .detach();
     }
 
     // ---- 境界のドラッグ ----
@@ -1428,8 +1768,9 @@ impl Render for Workspace {
                 v_flex()
                     .h(px(r.editor_h))
                     .flex_none()
-                    .child(tab_bar(&["Editor"], cx))
-                    .child(placeholder("Editor", "Coming in a later version", cx)),
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.editor.clone()),
             )
             .child(self.h_splitter(Boundary::EditorTerminal, cx))
             .child(v_flex().flex_1().min_h_0().child(placeholder(
@@ -1441,12 +1782,9 @@ impl Render for Workspace {
             .w(px(r.right))
             .flex_none()
             .h_full()
-            .child(tab_bar(&["Files", "Git", "+"], cx))
-            .child(placeholder(
-                "Files and Git",
-                "Coming in a later version",
-                cx,
-            ));
+            .min_h_0()
+            .overflow_hidden()
+            .child(self.files.clone());
 
         let columns = h_flex()
             .flex_1()
@@ -1496,6 +1834,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_next_approval))
             .on_action(cx.listener(Self::on_quit))
+            .on_action(cx.listener(Self::on_save))
+            .on_action(cx.listener(Self::on_revert_last_save))
+            .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_toggle_hidden_files))
+            .on_action(cx.listener(Self::on_show_project_in_files))
             .on_mouse_move(cx.listener(Self::drag_move))
             .on_mouse_up(
                 MouseButton::Left,

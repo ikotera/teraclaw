@@ -6,6 +6,8 @@
 
 pub mod chat;
 pub mod chrome;
+pub mod editor;
+pub mod files;
 mod gateway_auth;
 pub mod sessions;
 pub mod settings;
@@ -58,6 +60,20 @@ actions!(
         StopTurn,
         OpenSelected,
         NextApproval,
+        // S4a: F の Files と D のエディタ
+        Save,
+        RevertLastSave,
+        OpenFolder,
+        RevealInFinder,
+        CopyPath,
+        CopyRelativePath,
+        ToggleHiddenFiles,
+        ShowProjectInFiles,
+        TreeNext,
+        TreePrev,
+        TreeExpand,
+        TreeCollapse,
+        TreeOpen,
     ]
 );
 
@@ -109,6 +125,18 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrev, Some("SessionList")),
         // 検索欄から一覧へ戻る
         KeyBinding::new("escape", FocusList, Some("SearchBox")),
+        // S4a: ⌘S は選んでいるエディタのタブを保存する。⌘W はフォーカスのある区画のタブを閉じる
+        // （エディタ・Files にフォーカスがあればその区画の CloseTab が先に受け取る）
+        KeyBinding::new("cmd-s", Save, None),
+        KeyBinding::new("cmd-o", OpenFolder, None),
+        KeyBinding::new("down", TreeNext, Some("FileTree")),
+        KeyBinding::new("up", TreePrev, Some("FileTree")),
+        KeyBinding::new("right", TreeExpand, Some("FileTree")),
+        KeyBinding::new("left", TreeCollapse, Some("FileTree")),
+        KeyBinding::new("enter", TreeOpen, Some("FileTree")),
+        KeyBinding::new("cmd-alt-c", CopyPath, Some("FileTree")),
+        KeyBinding::new("cmd-alt-shift-c", CopyRelativePath, Some("FileTree")),
+        KeyBinding::new("cmd-alt-r", RevealInFinder, Some("FileTree")),
     ]);
 }
 
@@ -130,6 +158,10 @@ fn set_menus(cx: &mut App) {
             name: "File".into(),
             items: vec![
                 MenuItem::action("New Chat", NewChat),
+                MenuItem::action("Open Folder…", OpenFolder),
+                MenuItem::separator(),
+                MenuItem::action("Save", Save),
+                MenuItem::action("Revert Last Save…", RevertLastSave),
                 MenuItem::separator(),
                 MenuItem::action("Close Tab", CloseTab),
             ],
@@ -145,6 +177,7 @@ fn set_menus(cx: &mut App) {
             items: vec![
                 MenuItem::action("Refresh", Refresh),
                 MenuItem::action("Search", FocusSearch),
+                MenuItem::action("Toggle Hidden and Ignored Files", ToggleHiddenFiles),
                 MenuItem::separator(),
                 MenuItem::action("Sort by Updated", SortUpdated),
                 MenuItem::action("Sort by Project", SortProject),

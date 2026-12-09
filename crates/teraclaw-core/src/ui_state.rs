@@ -332,6 +332,44 @@ pub struct SavedTab {
     pub title: Option<String>,
 }
 
+/// F の Files で開いているフォルダのタブ（S4a）。パスは絶対パス。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedFolder {
+    pub root: PathBuf,
+    /// 展開しているフォルダ（親が先）。
+    pub expanded: Vec<PathBuf>,
+    /// 選んでいた項目。
+    pub selected: Option<PathBuf>,
+}
+
+/// F の Files の状態（S4a）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedFiles {
+    pub folders: Vec<SavedFolder>,
+    pub active: Option<usize>,
+    /// 隠し項目と `.gitignore` の対象を出さない（既定は薄く出す）。
+    pub hide_dimmed: bool,
+}
+
+/// D のエディタのタブ（S4a）。未保存の内容は保存しない（終了時に確認する）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedEditorTab {
+    pub path: PathBuf,
+    /// 仮のタブ（次に開いたファイルで置き換わる）。
+    pub preview: bool,
+}
+
+/// D のエディタの状態（S4a）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedEditor {
+    pub tabs: Vec<SavedEditorTab>,
+    pub active: Option<usize>,
+}
+
 /// 保存する画面の状態。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -344,6 +382,10 @@ pub struct UiState {
     pub chat_tabs: Vec<SavedTab>,
     /// 選択中のタブ（`chat_tabs` の位置）。
     pub active_tab: Option<usize>,
+    /// F の Files（S4a で追加。古いファイルに無ければ既定値）。
+    pub files: SavedFiles,
+    /// D のエディタ（S4a で追加）。
+    pub editor: SavedEditor,
 }
 
 impl Default for UiState {
@@ -355,6 +397,8 @@ impl Default for UiState {
             sort: SortOrder::Updated,
             chat_tabs: Vec::new(),
             active_tab: None,
+            files: SavedFiles::default(),
+            editor: SavedEditor::default(),
         }
     }
 }
@@ -377,6 +421,12 @@ impl UiState {
                 s.version = UI_STATE_VERSION;
                 if s.active_tab.is_some_and(|i| i >= s.chat_tabs.len()) {
                     s.active_tab = s.chat_tabs.len().checked_sub(1);
+                }
+                if s.files.active.is_some_and(|i| i >= s.files.folders.len()) {
+                    s.files.active = s.files.folders.len().checked_sub(1);
+                }
+                if s.editor.active.is_some_and(|i| i >= s.editor.tabs.len()) {
+                    s.editor.active = s.editor.tabs.len().checked_sub(1);
                 }
                 (s, None)
             }
@@ -593,5 +643,52 @@ mod tests {
         .unwrap();
         let (fixed, _) = UiState::load_or_default(&dir.0);
         assert_eq!(fixed.active_tab, Some(0));
+    }
+
+    #[test]
+    fn files_and_editor_tabs_round_trip() {
+        use super::{SavedEditor, SavedEditorTab, SavedFiles, SavedFolder};
+        use std::path::PathBuf;
+        let dir = TempDir::new("ui-state-files");
+        let st = UiState {
+            files: SavedFiles {
+                folders: vec![SavedFolder {
+                    root: PathBuf::from("/tmp/プロジェクト"),
+                    expanded: vec![PathBuf::from("/tmp/プロジェクト/src")],
+                    selected: Some(PathBuf::from("/tmp/プロジェクト/src/main.rs")),
+                }],
+                active: Some(0),
+                hide_dimmed: true,
+            },
+            editor: SavedEditor {
+                tabs: vec![
+                    SavedEditorTab {
+                        path: PathBuf::from("/tmp/プロジェクト/src/main.rs"),
+                        preview: false,
+                    },
+                    SavedEditorTab {
+                        path: PathBuf::from("/tmp/プロジェクト/メモ.md"),
+                        preview: true,
+                    },
+                ],
+                active: Some(1),
+            },
+            ..UiState::default()
+        };
+        st.save(&dir.0).unwrap();
+        let (back, warn) = UiState::load_or_default(&dir.0);
+        assert!(warn.is_none());
+        assert_eq!(back, st);
+        // S3 の形式（項目が無い）は空として読み、範囲外の選択は直す
+        fs::write(
+            dir.0.join(UI_STATE_FILE),
+            r#"{"version":1,"editor":{"tabs":[{"path":"/a"}],"active":3},"files":{"active":1}}"#,
+        )
+        .unwrap();
+        let (fixed, warn) = UiState::load_or_default(&dir.0);
+        assert!(warn.is_none(), "{warn:?}");
+        assert_eq!(fixed.editor.active, Some(0));
+        assert_eq!(fixed.files.active, None);
+        assert!(!fixed.files.hide_dimmed);
     }
 }
