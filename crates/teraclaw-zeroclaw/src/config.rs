@@ -40,17 +40,7 @@ impl ZeroClawConfig {
         token: SecretString,
         agent: impl Into<String>,
     ) -> Result<Self, BackendError> {
-        let base_url = base_url.trim().trim_end_matches('/').to_owned();
-        let rest = base_url.strip_prefix("http://").ok_or_else(|| {
-            BackendError::Config(format!(
-                "{URL_ENV} must be in the form http://host:port (https is not supported): {base_url}"
-            ))
-        })?;
-        if rest.is_empty() || rest.contains('/') || rest.contains('@') {
-            return Err(BackendError::Config(format!(
-                "{URL_ENV} must be in the form http://host:port (no path or user name): {base_url}"
-            )));
-        }
+        let base_url = normalize_url(base_url)?;
         if token.is_empty() {
             return Err(BackendError::Config(format!(
                 "The bearer token is empty. Set {TOKEN_ENV} to the token obtained by pairing"
@@ -74,21 +64,9 @@ impl ZeroClawConfig {
 
     /// [`Self::from_env`] の中身（環境変数の読み方を引数で受ける。単体テスト用）。
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, BackendError> {
-        let url = lookup(URL_ENV)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_URL.to_owned());
-        let token = lookup(TOKEN_ENV)
-            .map(|t| t.trim().to_owned())
-            .filter(|t| !t.is_empty())
-            .ok_or_else(|| {
-                BackendError::Config(format!(
-                    "{TOKEN_ENV} is not set. Set it to the bearer token obtained by pairing with ZeroClaw（docs/s0/zeroclaw/notes.md §1）"
-                ))
-            })?;
-        let agent = lookup(AGENT_ENV)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_AGENT.to_owned());
-        Self::new(&url, SecretString::new(token), agent)
+        let auth = GatewayAuth::from_lookup(lookup)?;
+        auth.config(auth.env_token.clone())
+            .ok_or_else(|| BackendError::Config(format!("{TOKEN_ENV} is not set")))?
     }
 
     /// 接続先（秘密を含まない）。
@@ -109,6 +87,110 @@ impl ZeroClawConfig {
     /// `Authorization` ヘッダーの値（送る直前だけ作る）。
     pub(crate) fn bearer_header(&self) -> String {
         format!("Bearer {}", self.token.expose())
+    }
+}
+
+fn normalize_url(url: &str) -> Result<String, BackendError> {
+    let base = url.trim().trim_end_matches('/');
+    let parsed = base.parse::<ureq::http::Uri>().ok();
+    if !base.starts_with("http://")
+        || parsed.as_ref().is_none_or(|u| {
+            u.host().is_none_or(str::is_empty)
+                || !matches!(u.path(), "" | "/")
+                || u.query().is_some()
+        })
+        || base.contains(['@', '#'])
+    {
+        return Err(BackendError::Config(format!(
+            "{URL_ENV} must be in the form http://host:port (no path or user name)"
+        )));
+    }
+    Ok(base.to_owned())
+}
+
+/// 同じ URL をキーにして、GUI と CLI が同じ項目を使う。
+#[derive(Clone)]
+pub struct GatewayAuth {
+    base_url: String,
+    agent: String,
+    env_token: Option<SecretString>,
+}
+
+impl GatewayAuth {
+    pub fn from_env() -> Result<Self, BackendError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, BackendError> {
+        let base_url = normalize_url(
+            &lookup(URL_ENV)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_URL.into()),
+        )?;
+        let agent = lookup(AGENT_ENV)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_AGENT.into());
+        let env_token = lookup(TOKEN_ENV)
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| SecretString::new(t.trim()));
+        Ok(Self {
+            base_url,
+            agent,
+            env_token,
+        })
+    }
+    pub fn has_override(&self) -> bool {
+        self.env_token.is_some()
+    }
+    pub fn account(&self) -> String {
+        format!("zeroclaw:{}", self.base_url)
+    }
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+    pub fn resolve(
+        &self,
+        store: &dyn teraclaw_core::credentials::CredentialStore,
+    ) -> Result<Option<SecretString>, teraclaw_core::credentials::CredentialError> {
+        if let Some(token) = &self.env_token {
+            return Ok(Some(token.clone()));
+        }
+        Ok(store
+            .get(&self.account())?
+            .filter(|token| !token.is_empty()))
+    }
+    pub fn resolve_config(&self) -> Result<Option<ZeroClawConfig>, AuthError> {
+        let token = if let Some(token) = &self.env_token {
+            Some(token.clone())
+        } else {
+            self.resolve(&crate::credentials::OsCredentials::from_env()?)?
+        };
+        self.config(token).transpose().map_err(AuthError::Config)
+    }
+    pub fn connection_config(&self, token: SecretString) -> Result<ZeroClawConfig, BackendError> {
+        ZeroClawConfig::new(&self.base_url, token, self.agent.clone())
+    }
+
+    fn config(&self, token: Option<SecretString>) -> Option<Result<ZeroClawConfig, BackendError>> {
+        token.map(|token| self.connection_config(token))
+    }
+}
+
+#[derive(Debug)]
+pub enum AuthError {
+    Config(BackendError),
+    Store(teraclaw_core::credentials::CredentialError),
+}
+impl From<teraclaw_core::credentials::CredentialError> for AuthError {
+    fn from(err: teraclaw_core::credentials::CredentialError) -> Self {
+        Self::Store(err)
+    }
+}
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(e) => e.fmt(f),
+            Self::Store(e) => e.fmt(f),
+        }
     }
 }
 

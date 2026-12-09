@@ -38,6 +38,8 @@ impl ZeroClawBackend {
     pub fn new(config: ZeroClawConfig) -> Self {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
             .timeout_global(Some(REQUEST_TIMEOUT))
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .build()

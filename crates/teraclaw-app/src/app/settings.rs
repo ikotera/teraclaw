@@ -2,13 +2,15 @@
 //!
 //! 接続:
 //! - `TERACLAW_ZEROCLAW_URL`    : gateway の接続先（既定 `http://127.0.0.1:42617`）
-//! - `TERACLAW_ZEROCLAW_TOKEN`  : ペアリングで得たベアラートークン（保存しない・画面に出さない）
+//! - `TERACLAW_ZEROCLAW_TOKEN`  : ベアラートークンの上書き（環境変数の値は保存しない）
+//! - `TERACLAW_KEYCHAIN_SERVICE`: OS の資格情報保管庫のサービス名（試験用）
 //! - `TERACLAW_CONFIG_DIR`      : 設定フォルダ（既定 `~/.config/teraclaw`。projects.json・archive.json・ui-state.json）
 //! - `TERACLAW_DEMO=1`          : gateway に繋がず、偽のバックエンド（3 プロジェクト×1,000 件）を使う
 //! - `TERACLAW_DEMO_QUOTA=0`    : デモで枠の残量を「未対応」にする
 //! - `TERACLAW_DEMO_ARCHIVED=N` : デモで最初の N 件をアーカイブに入れておく（保存しない）
 //!
 //! 画面の初期状態（合成イベントを使わずに確かめるため）:
+//! - `TERACLAW_UI_PAIR_DIALOG=1` : 起動時にペアリングのダイアログを表示
 //! - `TERACLAW_UI_SORT=updated|project`
 //! - `TERACLAW_UI_FILTER=all|running|approval|error|archived`
 //! - `TERACLAW_UI_QUERY=文字`   : 検索欄に入れておく

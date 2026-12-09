@@ -32,8 +32,9 @@ use super::chrome::{self, STATUS_H, TAB_H, placeholder, tab_bar};
 use super::settings::Settings;
 use super::{
     About, AssignProject, CloseTab, CloseWindow, CopySessionId, FocusList, FocusSearch,
-    MinimizeWindow, NewChat, NextApproval, OpenSelected, Refresh, SelectNext, SelectPrev, SetFacet,
-    SortProject, SortUpdated, ToggleArchive, ToggleSort, Unassign, Undo, ZoomWindow,
+    MinimizeWindow, NewChat, NextApproval, OpenSelected, PairWithGateway,
+    Refresh, SelectNext, SelectPrev, SetFacet, SortProject, SortUpdated, ToggleArchive, ToggleSort,
+    Unassign, Undo, ZoomWindow,
 };
 use crate::data::{Command, Snapshot, Worker};
 use crate::demo::DemoBackend;
@@ -150,6 +151,10 @@ pub struct Workspace {
     notice_task: Option<Task<()>>,
     ui_save_task: Option<Task<()>>,
     commands: mpsc::Sender<Command>,
+    snapshot_task: Task<()>,
+    pub(super) auth: Option<teraclaw_zeroclaw::config::GatewayAuth>,
+    pub(super) auth_busy: bool,
+
     measure: Measure,
     main_started: Instant,
     /// C チャット。
@@ -308,18 +313,7 @@ impl Workspace {
         }
 
         let mut tasks = Vec::new();
-        // 取得のスレッドから結果を受け取る
-        let snapshots = worker.snapshots;
-        tasks.push(cx.spawn(async move |this, cx| {
-            while let Ok(snap) = snapshots.recv().await {
-                if this
-                    .update(cx, |this, cx| this.apply_snapshot(snap, cx))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }));
+        let snapshot_task = Self::receive_snapshots(worker.snapshots, cx);
         // 相対時刻（「3分前」）を 1 分ごとに描き直す
         tasks.push(cx.spawn(async move |this, cx| {
             loop {
@@ -393,6 +387,9 @@ impl Workspace {
             notice_task: None,
             ui_save_task: None,
             commands: worker.commands,
+            snapshot_task,
+            auth: None,
+            auth_busy: false,
             measure: Measure::default(),
             main_started,
             chat,
@@ -406,6 +403,57 @@ impl Workspace {
 
     // ---- データ ----
 
+    fn receive_snapshots(
+        snapshots: smol::channel::Receiver<Snapshot>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Ok(snap) = snapshots.recv().await {
+                if this
+                    .update(cx, |this, cx| this.apply_snapshot(snap, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    }
+
+    pub(super) fn install_gateway(
+        &mut self,
+        source: super::Sources,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let worker = crate::data::start(source.fetch);
+        let _ = worker.commands.send(Command::Foreground(
+            window.is_window_active() || self.settings.fetch_foreground,
+        ));
+        self.commands = worker.commands;
+        self.snapshot_task = Self::receive_snapshots(worker.snapshots, cx);
+        self.snapshot = None;
+        self.rows = Rc::new(Vec::new());
+        self.recompute_archived();
+        self.chat.update(cx, |chat, cx| {
+            chat.replace_gateway(source.chat, source.chat_unavailable, cx)
+        });
+        if self.settings.chat.restore_tabs
+            && self.settings.chat.open.is_empty()
+            && !self.settings.chat.new_chat
+        {
+            let saved = self.ui.chat_tabs.clone();
+            Self::restore_tabs(
+                &self.chat,
+                &self.stores,
+                &saved,
+                self.ui.active_tab,
+                window,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
     fn apply_snapshot(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
         let rows_changed = match &self.snapshot {
             None => true,
@@ -415,6 +463,8 @@ impl Workspace {
                     || !std::sync::Arc::ptr_eq(&old.live, &snap.live)
             }
         };
+        self.chat
+            .update(cx, |chat, cx| chat.set_gateway_status(&snap.conn, cx));
         self.snapshot = Some(snap);
         self.now = Timestamp::now();
         if let Some(agents) = self
@@ -623,6 +673,9 @@ impl Workspace {
 
     /// 開いているタブを ui-state に写す。
     fn capture_tabs(&mut self, cx: &App) {
+        if !self.chat.read(cx).has_backend() {
+            return;
+        }
         let (tabs, active): (Vec<SavedTab>, Option<usize>) = self.chat.read(cx).saved_tabs();
         self.ui.chat_tabs = tabs;
         self.ui.active_tab = active;
@@ -937,7 +990,7 @@ impl Workspace {
         }
     }
 
-    fn on_chat_event(&mut self, ev: &ChatEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_chat_event(&mut self, ev: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             ChatEvent::LiveChanged => {
                 self.rebuild_rows(cx);
@@ -970,6 +1023,7 @@ impl Workspace {
                 self.save_ui_state_later(cx);
             }
             ChatEvent::TabsChanged => self.save_ui_state_later(cx),
+            ChatEvent::PairWithGateway => self.on_pair_gateway(&PairWithGateway, window, cx),
         }
     }
 
@@ -1418,6 +1472,8 @@ impl Render for Workspace {
             .when(dragging == Some(true), |d| d.cursor_col_resize())
             .when(dragging == Some(false), |d| d.cursor_row_resize())
             .on_action(cx.listener(Self::on_refresh))
+            .on_action(cx.listener(Self::on_pair_gateway))
+            .on_action(cx.listener(Self::on_forget_gateway))
             .on_action(cx.listener(Self::on_focus_search))
             .on_action(cx.listener(Self::on_focus_list))
             .on_action(cx.listener(Self::on_select_next))

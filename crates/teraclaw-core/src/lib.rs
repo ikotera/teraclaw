@@ -19,6 +19,7 @@ pub mod aggregate;
 pub mod archive;
 pub mod backend;
 pub mod capability;
+pub mod credentials;
 pub mod edit;
 pub mod event;
 mod fsutil;

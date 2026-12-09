@@ -6,6 +6,7 @@
 
 pub mod chat;
 pub mod chrome;
+mod gateway_auth;
 pub mod sessions;
 pub mod settings;
 pub mod workspace;
@@ -20,7 +21,10 @@ use gpui_kit::*;
 use teraclaw_core::listing::ListFacet;
 use teraclaw_core::project::config_dir;
 use teraclaw_core::ui_state::{UiState, WindowRect};
-use teraclaw_zeroclaw::ZeroClawConfig;
+use teraclaw_zeroclaw::{
+    ZeroClawBackend, ZeroClawConfig,
+    config::{AuthError, GatewayAuth},
+};
 
 use crate::data::{self, Conn, Source};
 use crate::demo::DemoBackend;
@@ -36,6 +40,8 @@ actions!(
         ZoomWindow,
         About,
         Refresh,
+        PairWithGateway,
+        ForgetGatewayToken,
         FocusSearch,
         FocusList,
         SelectNext,
@@ -113,6 +119,9 @@ fn set_menus(cx: &mut App) {
             items: vec![
                 MenuItem::action("About teraclaw", About),
                 MenuItem::separator(),
+                MenuItem::action("Pair with Gateway…", PairWithGateway),
+                MenuItem::action("Forget Gateway Token", ForgetGatewayToken),
+                MenuItem::separator(),
                 MenuItem::action("Quit teraclaw", Quit),
             ],
             disabled: false,
@@ -168,7 +177,7 @@ pub struct Sources {
     pub chat_unavailable: Option<String>,
 }
 
-/// 取得の元を決める（トークンは環境変数から読み、保存しない）。
+/// 起動時はデモか待機状態。製品の資格情報は窓を出してから別スレッドで読む。
 fn source(settings: &Settings) -> Sources {
     if settings.demo {
         let d =
@@ -184,31 +193,33 @@ fn source(settings: &Settings) -> Sources {
             chat_unavailable: None,
         };
     }
-    match ZeroClawConfig::from_env() {
-        Ok(cfg) => Sources {
-            chat: Some(Arc::new(teraclaw_zeroclaw::ZeroClawBackend::new(
-                cfg.clone(),
-            ))),
-            fetch: Source::Gateway(Box::new(teraclaw_zeroclaw::ZeroClawBackend::new(cfg))),
-            demo: None,
-            chat_unavailable: None,
-        },
-        Err(e) => {
-            let has_token = std::env::var(teraclaw_zeroclaw::config::TOKEN_ENV)
-                .is_ok_and(|t| !t.trim().is_empty());
-            let conn = if has_token {
-                Conn::ConfigError(e.to_string())
-            } else {
-                Conn::NoToken
-            };
-            let reason = conn.detail();
+    unavailable(Conn::Connecting)
+}
+
+fn unavailable(conn: Conn) -> Sources {
+    let reason = conn.detail();
+    Sources {
+        fetch: Source::Unavailable(conn),
+        demo: None,
+        chat: None,
+        chat_unavailable: reason,
+    }
+}
+
+fn gateway_source(result: Result<Option<ZeroClawConfig>, AuthError>) -> Sources {
+    match result {
+        Ok(Some(cfg)) => {
+            let backend = ZeroClawBackend::new(cfg);
             Sources {
-                fetch: Source::Unavailable(conn),
+                chat: Some(Arc::new(ZeroClawBackend::new(backend.config().clone()))),
+                fetch: Source::Gateway(Box::new(backend)),
                 demo: None,
-                chat: None,
-                chat_unavailable: reason,
+                chat_unavailable: None,
             }
         }
+        Ok(None) => unavailable(Conn::NoToken),
+        Err(AuthError::Store(e)) => unavailable(Conn::CredentialError(e.to_string())),
+        Err(AuthError::Config(e)) => unavailable(Conn::ConfigError(e.to_string())),
     }
 }
 
@@ -267,6 +278,7 @@ pub fn run(started: Instant) {
     if let Some(w) = warn {
         eprintln!("teraclaw: {w}");
     }
+    let auth = (!settings.demo).then(GatewayAuth::from_env);
     let sources = source(&settings);
     let stores = Stores::load(dir.clone(), sources.demo.as_ref(), &settings);
     let chat_backend = sources.chat;
@@ -325,7 +337,11 @@ pub fn run(started: Instant) {
                 });
                 // 起動直後からキー操作とメニューが効くよう、最初の描画の後で一覧にフォーカスを置く
                 let list_focus = ws.read(cx).list_focus.clone();
-                window.defer(cx, move |window, cx| window.focus(&list_focus, cx));
+                let ws_for_start = ws.clone();
+                window.defer(cx, move |window, cx| {
+                    window.focus(&list_focus, cx);
+                    ws_for_start.update(cx, |ws, cx| ws.start_gateway_auth(auth, window, cx));
+                });
                 ws
             })
             .detach_and_log_err(cx);

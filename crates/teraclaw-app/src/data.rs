@@ -31,6 +31,7 @@ pub enum Conn {
     NoToken,
     /// 設定の誤り（接続先の形など）。
     ConfigError(String),
+    CredentialError(String),
 }
 
 impl Conn {
@@ -44,22 +45,25 @@ impl Conn {
             Conn::AuthFailed => "Authentication Failed",
             Conn::NoToken => "Token Not Set",
             Conn::ConfigError(_) => "Configuration Error",
+            Conn::CredentialError(_) => "Credential Store Unavailable",
         }
     }
 
     /// 詳しい説明（ツールチップ・A に出す。秘密は含まない）。
     pub fn detail(&self) -> Option<String> {
         match self {
-            Conn::Offline(reason) | Conn::ConfigError(reason) => Some(reason.clone()),
-            Conn::AuthFailed => {
-                Some("The token in TERACLAW_ZEROCLAW_TOKEN is invalid. Pair again and set the new token".into())
-            }
-            Conn::NoToken => Some(
-                "Set the environment variable TERACLAW_ZEROCLAW_TOKEN to the token obtained by pairing, then launch"
-                    .into(),
-            ),
+            Conn::Offline(reason) | Conn::ConfigError(reason) | Conn::CredentialError(reason) => Some(reason.clone()),
+            Conn::AuthFailed => Some("The gateway rejected the token. Pair again, or check TERACLAW_ZEROCLAW_TOKEN if set.".into()),
+            Conn::NoToken => Some("Pair with the gateway to connect.".into()),
             _ => None,
         }
+    }
+
+    pub fn offer_pairing(&self) -> bool {
+        matches!(
+            self,
+            Self::NoToken | Self::AuthFailed | Self::CredentialError(_)
+        )
     }
 
     /// 一覧を取れている（デモを含む）か。
@@ -332,6 +336,15 @@ mod tests {
         assert!(a.same_content(&b));
         b.conn = Conn::Offline("x".into());
         assert!(!a.same_content(&b));
+    }
+
+    #[test]
+    fn pairing_offer_covers_missing_rejected_and_unreadable_credentials() {
+        assert!(Conn::NoToken.offer_pairing());
+        assert!(Conn::AuthFailed.offer_pairing());
+        assert!(Conn::CredentialError("Denied".into()).offer_pairing());
+        assert!(!Conn::Connected.offer_pairing());
+        assert!(!Conn::Demo.offer_pairing());
     }
 
     #[test]

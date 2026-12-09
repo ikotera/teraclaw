@@ -57,6 +57,7 @@ pub enum ChatEvent {
     },
     /// タブの並び・選択が変わった（ui-state に保存する）。
     TabsChanged,
+    PairWithGateway,
 }
 
 /// 会話のタブ1つ。
@@ -129,6 +130,7 @@ pub struct ChatPanel {
     backend: Option<Arc<dyn Backend>>,
     backend_kind: String,
     unavailable: Option<String>,
+    gateway_status: crate::data::Conn,
     pub tabs: Vec<ChatTab>,
     pub active: Option<usize>,
     next_uid: u64,
@@ -177,6 +179,7 @@ impl ChatPanel {
             backend,
             backend_kind,
             unavailable,
+            gateway_status: crate::data::Conn::Connecting,
             tabs: Vec::new(),
             active: None,
             next_uid: 0,
@@ -190,6 +193,36 @@ impl ChatPanel {
             frames: crate::stats::FrameStats::default(),
             refocus_input: false,
             _subs: subs,
+        }
+    }
+
+    pub fn has_backend(&self) -> bool {
+        self.backend.is_some()
+    }
+
+    pub fn replace_gateway(
+        &mut self,
+        backend: Option<Arc<dyn Backend>>,
+        reason: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.clear();
+        self.active = None;
+        self.agents.clear();
+        self.backend_kind = backend
+            .as_ref()
+            .map(|b| b.kind().to_owned())
+            .unwrap_or_default();
+        self.backend = backend;
+        self.unavailable = reason;
+        self.gateway_status = crate::data::Conn::Connecting;
+        cx.notify();
+    }
+
+    pub fn set_gateway_status(&mut self, status: &crate::data::Conn, cx: &mut Context<Self>) {
+        if self.gateway_status != *status {
+            self.gateway_status = status.clone();
+            cx.notify();
         }
     }
 
@@ -1065,7 +1098,9 @@ impl ChatPanel {
 
     fn render_empty(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme().clone();
+        let offer_pairing = self.gateway_status.offer_pairing();
         let (title, note) = match &self.unavailable {
+            _ if offer_pairing => (self.gateway_status.label(), self.gateway_status.detail().unwrap_or_default()),
             Some(reason) => ("Chat is unavailable", reason.clone()),
             None => (
                 "No chat open",
@@ -1088,6 +1123,12 @@ impl ChatPanel {
                     .text_center()
                     .child(note),
             )
+            .children(offer_pairing.then(|| {
+                Button::new("chat-pair-gateway")
+                    .label("Pair with Gateway…")
+                    .primary()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::PairWithGateway)))
+            }))
     }
 
     fn render_header(&self, tab: &ChatTab, cx: &mut Context<Self>) -> Div {
@@ -1887,6 +1928,9 @@ impl Render for ChatPanel {
             .on_action(cx.listener(Self::on_set_project))
             .on_action(cx.listener(Self::on_set_agent))
             .child(self.render_tab_bar(cx));
+        if self.gateway_status.offer_pairing() {
+            return root.child(self.render_empty(cx));
+        }
         let Some(i) = self.active else {
             return root.child(self.render_empty(cx));
         };

@@ -273,6 +273,16 @@ impl Workspace {
             .overflow_hidden()
             .child(tiles)
             .child(gateway)
+            .children(conn.offer_pairing().then(|| {
+                use gpui_kit::component::{Disableable as _, Sizable as _, button::Button};
+                Button::new("overview-pair-gateway")
+                    .label("Pair with Gateway…")
+                    .small()
+                    .disabled(self.auth_busy)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.on_pair_gateway(&super::PairWithGateway, window, cx)
+                    }))
+            }))
             .child(quota)
     }
 
@@ -363,7 +373,9 @@ pub fn conn_dot(conn: &Conn, cx: &App) -> Svg {
         Conn::Connected | Conn::Demo => (assets::STATE_RUNNING, t.success),
         Conn::Connecting => (assets::STATE_IDLE, t.muted_foreground),
         Conn::Offline(_) | Conn::NoToken => (assets::STATE_IDLE, t.warning),
-        Conn::AuthFailed | Conn::ConfigError(_) => (assets::STATE_ERROR, t.danger),
+        Conn::AuthFailed | Conn::ConfigError(_) | Conn::CredentialError(_) => {
+            (assets::STATE_ERROR, t.danger)
+        }
     };
     svg().path(path).size(px(9.)).flex_none().text_color(color)
 }

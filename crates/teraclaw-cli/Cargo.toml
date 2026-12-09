@@ -15,6 +15,7 @@ teraclaw-core = { path = "../teraclaw-core" }
 teraclaw-zeroclaw = { path = "../teraclaw-zeroclaw" }
 serde.workspace = true
 serde_json.workspace = true
+rpassword = "7"
 
 [lints]
 workspace = true

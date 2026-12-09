@@ -82,6 +82,7 @@ fn serve_http(mut stream: TcpStream, fake_seen: &Mutex<Vec<(String, bool)>>) {
         return;
     }
     let mut auth_ok = false;
+    let mut pair_code = None;
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -89,10 +90,13 @@ fn serve_http(mut stream: TcpStream, fake_seen: &Mutex<Vec<(String, bool)>>) {
         if l.is_empty() {
             break;
         }
-        if let Some((k, v)) = l.split_once(':')
-            && k.eq_ignore_ascii_case("authorization")
-        {
-            auth_ok = v.trim() == format!("Bearer {TOKEN}");
+        if let Some((k, v)) = l.split_once(':') {
+            if k.eq_ignore_ascii_case("authorization") {
+                auth_ok = v.trim() == format!("Bearer {TOKEN}");
+            }
+            if k.eq_ignore_ascii_case("x-pairing-code") {
+                pair_code = Some(v.trim().to_owned());
+            }
         }
     }
     let path = request_line
@@ -101,7 +105,13 @@ fn serve_http(mut stream: TcpStream, fake_seen: &Mutex<Vec<(String, bool)>>) {
         .unwrap_or("")
         .to_owned();
     fake_seen.lock().unwrap().push((path.clone(), auth_ok));
-    let (status, body) = if path != "/health" && !auth_ok {
+    let (status, body) = if path == "/pair" && request_line.starts_with("POST ") && !auth_ok {
+        match pair_code.as_deref() {
+            Some("fixture-valid") => rest(recording!("rest_04_pair_ok.json")),
+            Some("fixture-limited") => (429, r#"{"retry_after":3}"#.into()),
+            _ => rest(recording!("rest_02_pair_wrong_code_403.json")),
+        }
+    } else if path != "/health" && !auth_ok {
         rest(recording!("rest_01_status_noauth_401.json"))
     } else {
         routes()
@@ -410,4 +420,33 @@ fn unknown_paths_from_fake_are_errors_not_panics() {
         .unwrap();
     s.read_to_end(&mut buf).unwrap();
     assert!(String::from_utf8_lossy(&buf).starts_with("HTTP/1.1 200"));
+}
+
+#[test]
+fn exchanges_pair_code_via_http_and_redacts_errors() {
+    use teraclaw_zeroclaw::{
+        config::{GatewayAuth, URL_ENV},
+        pairing::{PairError, exchange},
+    };
+    let fake = start();
+    let addr = format!("http://127.0.0.1:{}", fake.port);
+    let auth = GatewayAuth::from_lookup(|key| (key == URL_ENV).then(|| addr.clone())).unwrap();
+    let token = exchange(&auth, &SecretString::new("fixture-valid")).unwrap();
+    assert_eq!(token.expose(), "<REDACTED>");
+    let code = SecretString::new("fixture-invalid");
+    let error = exchange(&auth, &code).unwrap_err();
+    assert_eq!(error, PairError::InvalidCode);
+    assert!(!format!("{code:?} {error:?} {error}").contains(code.expose()));
+    assert_eq!(
+        exchange(&auth, &SecretString::new("fixture-limited")),
+        Err(PairError::RateLimited(Some(3)))
+    );
+    assert_eq!(
+        fake.seen.lock().unwrap().as_slice(),
+        &[
+            ("/pair".into(), false),
+            ("/pair".into(), false),
+            ("/pair".into(), false)
+        ]
+    );
 }

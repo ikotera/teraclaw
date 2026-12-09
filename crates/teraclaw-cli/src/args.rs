@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use teraclaw_core::SessionState;
 use teraclaw_core::SortOrder;
+use teraclaw_core::{SecretString, SessionState};
 
 pub const USAGE: &str = "\
 Usage:
@@ -16,11 +16,13 @@ Usage:
   teraclaw-cli projects unassign <session_id>
   teraclaw-cli status [--json]
       Gateway version, capabilities, and counts
+  teraclaw-cli pair [<code>]  (omit the code to read one line from standard input)
+  teraclaw-cli logout         (forget the local token; does not revoke the gateway registration)
   teraclaw-cli --version | --help
 
 Environment variables:
   TERACLAW_ZEROCLAW_URL    Gateway URL (default http://127.0.0.1:42617)
-  TERACLAW_ZEROCLAW_TOKEN  Bearer token obtained by pairing (never stored)
+  TERACLAW_ZEROCLAW_TOKEN  Bearer token override (never stored)
   TERACLAW_ZEROCLAW_AGENT  Agent alias (default main)
   TERACLAW_CONFIG_DIR      Config folder (default ~/.config/teraclaw). Holds projects.json";
 
@@ -49,6 +51,8 @@ pub enum Command {
     ProjectsUnassign {
         session_id: String,
     },
+    Pair(Option<SecretString>),
+    Logout,
     Status {
         json: bool,
     },
@@ -74,6 +78,18 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
         "-V" | "--version" | "version" => Ok(Command::Version),
         "sessions" => parse_sessions(&rest),
         "projects" => parse_projects(&rest),
+        "pair" => match rest.as_slice() {
+            [] => Ok(Command::Pair(None)),
+            [code] => Ok(Command::Pair(Some(SecretString::new(*code)))),
+            _ => err("pair: expected at most one pairing code"),
+        },
+        "logout" => {
+            if rest.is_empty() {
+                Ok(Command::Logout)
+            } else {
+                err("logout: unexpected argument")
+            }
+        }
         "status" => {
             let (flags, positional) = split_flags(&rest, &[])?;
             if let Some(p) = positional.first() {
@@ -210,6 +226,21 @@ fn parse_projects(args: &[&str]) -> Result<Command, UsageError> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn pairing_arguments_are_redacted() {
+        let probe = "argument-redaction-fixture";
+        let command = parse(&["pair".into(), probe.into()]).unwrap();
+        assert!(matches!(command, Command::Pair(Some(_))));
+        assert!(!format!("{command:?}").contains(probe));
+        assert_eq!(parse(&["pair".into()]).unwrap(), Command::Pair(None));
+        assert!(
+            !parse(&["pair".into(), probe.into(), probe.into()])
+                .unwrap_err()
+                .0
+                .contains(probe)
+        );
+    }
+
     use super::{Command, parse};
     use teraclaw_core::{SessionState, SortOrder};
 

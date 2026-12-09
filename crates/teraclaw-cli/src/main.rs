@@ -1,24 +1,24 @@
 //! teraclaw-cli: 全プロジェクトの会話と状態の一覧、プロジェクトの管理、gateway の状態。
 //!
-//! 書き換える gateway の API（設定の変更・会話の削除・cron の作成など）は使わない。
-//! 書き込むのは teraclaw の設定フォルダの `projects.json` だけ。
+//! ペアリング以外では gateway の設定は変更しない。
 
 mod args;
 mod render;
 
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal as _, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use args::{Command, USAGE, UsageError};
+use teraclaw_core::SecretString;
 use teraclaw_core::aggregate::{
     ProjectFilter, RowFilter, collect_rows, filter_rows, sort_rows, summarize,
 };
 use teraclaw_core::project::{UNASSIGNED_LABEL, config_dir};
 use teraclaw_core::{Backend, Feature, ProjectStore, SortOrder, StoreError, VERSION};
 use teraclaw_zeroclaw::wire::BACKEND_KIND;
-use teraclaw_zeroclaw::{ZeroClawBackend, ZeroClawConfig};
+use teraclaw_zeroclaw::{ZeroClawBackend, config::GatewayAuth, pairing};
 
 /// 実行時のエラー（表示して終了コード 1）。
 struct Failure(String);
@@ -99,6 +99,44 @@ fn run(cmd: Command, out: &mut String) -> Result<(), Failure> {
             }
         }
         Command::Status { json } => status(out, json)?,
+        Command::Pair(code) => {
+            let auth = GatewayAuth::from_env()?;
+            let code = match code {
+                Some(code) => code,
+                None => {
+                    let stdin = io::stdin();
+                    let read_error = |_| Failure("Could not read the pairing code.".into());
+                    let code = if stdin.is_terminal() {
+                        rpassword::prompt_password("Paste the pairing code and press Return: ")
+                            .map_err(read_error)?
+                    } else {
+                        let mut code = String::new();
+                        stdin.read_line(&mut code).map_err(read_error)?;
+                        code
+                    };
+                    SecretString::new(code)
+                }
+            };
+            pairing::pair_and_save(&auth, &code)?;
+            line(
+                out,
+                "Paired with the gateway. Token saved in the OS credential store.",
+            );
+            if auth.has_override() {
+                line(out, "TERACLAW_ZEROCLAW_TOKEN still takes precedence.");
+            }
+        }
+        Command::Logout => {
+            let auth = GatewayAuth::from_env()?;
+            pairing::forget(&auth)?;
+            line(
+                out,
+                "Forgot the saved gateway token. The gateway registration was not revoked.",
+            );
+            if auth.has_override() {
+                line(out, "TERACLAW_ZEROCLAW_TOKEN still takes precedence.");
+            }
+        }
     }
     Ok(())
 }
@@ -131,7 +169,10 @@ fn open_store_for_read() -> ProjectStore {
 }
 
 fn backend() -> Result<ZeroClawBackend, Failure> {
-    Ok(ZeroClawBackend::new(ZeroClawConfig::from_env()?))
+    let cfg = GatewayAuth::from_env()?.resolve_config()?.ok_or_else(|| {
+        Failure("Token Not Set. Run teraclaw-cli pair or set TERACLAW_ZEROCLAW_TOKEN.".into())
+    })?;
+    Ok(ZeroClawBackend::new(cfg))
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> Result<String, Failure> {
