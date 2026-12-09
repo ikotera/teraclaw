@@ -6844,7 +6844,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-app"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "gpui-kit",
  "objc2-foundation 0.3.2",
@@ -6856,7 +6856,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-cli"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "rpassword",
  "serde",
@@ -6867,7 +6867,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -6876,7 +6876,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-zeroclaw"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "keyring",
  "serde",
