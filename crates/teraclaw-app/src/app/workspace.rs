@@ -32,6 +32,7 @@ use super::chrome::{self, STATUS_H, TAB_H, placeholder};
 use super::editor::{EditorEvent, EditorPanel, InitialEdit, Resolve, resolve_spec};
 use super::files::{FilesEvent, FilesPanel};
 use super::settings::Settings;
+use super::watcher::FsWatch;
 use super::{
     About, AssignProject, CloseTab, CloseWindow, CopySessionId, FocusList, FocusSearch,
     MinimizeWindow, NewChat, NextApproval, OpenFolder, OpenSelected, PairWithGateway, Refresh,
@@ -171,6 +172,8 @@ pub struct Workspace {
     pending_initial_chat: bool,
     /// 承認待ちのまま閉じる・終了することを利用者が確かめたか。
     close_confirmed: bool,
+    /// 範囲を絞ったファイルの監視（S4b）。
+    pub(super) watch: FsWatch,
     _subs: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -264,6 +267,11 @@ impl Workspace {
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active() || this.settings.fetch_foreground;
             let _ = this.commands.send(Command::Foreground(active));
+            // 監視のまとめる間隔と Git の取り直しの間隔（裏では落とす）。前面に戻ったら Git を取り直す
+            this.watch_set_foreground(window.is_window_active());
+            if window.is_window_active() {
+                this.refresh_git_on_activate(cx);
+            }
             cx.notify();
         }));
         // OS の外観（ライト・ダーク）に従う（固定していなければ）
@@ -320,7 +328,9 @@ impl Workspace {
 
         // F の Files と D のエディタ（S4a）
         let fs = settings.files.clone();
-        let files = cx.new(|cx| FilesPanel::new(fs.hide || ui.files.hide_dimmed, fs.git_mode, cx));
+        let files = cx.new(|cx| {
+            FilesPanel::new(fs.hide || ui.files.hide_dimmed, fs.git_mode, fs.git_log, cx)
+        });
         let history = stores
             .dir
             .as_deref()
@@ -337,6 +347,7 @@ impl Workspace {
             });
         let editor =
             cx.new(|cx| EditorPanel::new(history, fs.log, auto_resolve, initial_edit, window, cx));
+        editor.update(cx, |e, _| e.set_git_log(fs.git_log));
         subs.push(
             cx.subscribe_in(&files, window, |this, _, ev: &FilesEvent, window, cx| {
                 this.on_files_event(ev, window, cx)
@@ -346,8 +357,12 @@ impl Workspace {
             &editor,
             window,
             |this, _, ev: &EditorEvent, _, cx| match ev {
-                EditorEvent::TabsChanged => this.save_ui_state_later(cx),
+                EditorEvent::TabsChanged => {
+                    this.save_ui_state_later(cx);
+                    this.schedule_watch_update(cx);
+                }
                 EditorEvent::Notice(n) => this.set_notice(n.clone(), cx),
+                EditorEvent::FileWritten(p) => this.on_file_written(p.clone(), cx),
             },
         ));
         // 開いたファイルのカーソル・状態を G に出す
@@ -355,6 +370,7 @@ impl Workspace {
         Self::restore_files_and_editor(&fs, &ui, &files, &editor, window, cx);
 
         let mut tasks = Vec::new();
+        Self::schedule_diff_automation(&fs, &files, &editor, &mut tasks, window, cx);
         let snapshot_task = Self::receive_snapshots(worker.snapshots, cx);
         // 相対時刻（「3分前」）を 1 分ごとに描き直す
         tasks.push(cx.spawn(async move |this, cx| {
@@ -441,6 +457,11 @@ impl Workspace {
             initial_chat_done: false,
             pending_initial_chat: false,
             close_confirmed: false,
+            watch: if fs.watch {
+                FsWatch::start(fs.git_log, window, cx)
+            } else {
+                FsWatch::disabled(fs.git_log)
+            },
             _subs: subs,
             _tasks: tasks,
         }
@@ -764,6 +785,9 @@ impl Workspace {
 
     fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         let _ = self.commands.send(Command::Refresh);
+        // F の Git も取り直す（監視の外の変更を拾う）
+        self.files
+            .update(cx, |f, cx| f.refresh_active_git("refresh", cx));
         self.set_notice("Refreshing…".into(), cx);
     }
 
@@ -1380,8 +1404,100 @@ impl Workspace {
                     e.open_file(path, Some(root), preview, true, window, cx)
                 });
             }
-            FilesEvent::StateChanged => self.save_ui_state_later(cx),
+            FilesEvent::StateChanged => {
+                self.save_ui_state_later(cx);
+                self.schedule_watch_update(cx);
+            }
             FilesEvent::Notice(n) => self.set_notice(n.clone(), cx),
+            FilesEvent::OpenDiff { path, orig, root } => {
+                let (path, orig, root) = (path.clone(), orig.clone(), root.clone());
+                self.editor.update(cx, |e, cx| {
+                    e.open_diff(path, orig, Some(root), window, cx);
+                });
+            }
+            FilesEvent::GitChanged => {
+                self.schedule_watch_update(cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// 試験用の差分のタブの初期状態と自動の操作（S4b）。
+    fn schedule_diff_automation(
+        fs: &super::settings::FilesSettings,
+        files: &Entity<FilesPanel>,
+        editor: &Entity<EditorPanel>,
+        tasks: &mut Vec<Task<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(spec) = fs.diff_open.clone() {
+            let split = fs.diff_split;
+            let base = files.read(cx).active_root();
+            let path = resolve_spec(&spec, base.as_deref());
+            let orig = fs
+                .diff_orig
+                .as_deref()
+                .map(|o| resolve_spec(o, base.as_deref()));
+            match fs.diff_open_after {
+                None => {
+                    let view = editor.update(cx, |e, cx| {
+                        e.open_diff(path.clone(), orig, base, window, cx)
+                    });
+                    if split {
+                        view.update(cx, |v, cx| v.set_split(true, cx));
+                    }
+                }
+                Some(after) => {
+                    tasks.push(cx.spawn_in(window, async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_secs_f64(after.max(0.0)))
+                            .await;
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            let view = this
+                                .editor
+                                .update(cx, |e, cx| e.open_diff(path, orig, base, window, cx));
+                            if split {
+                                view.update(cx, |v, cx| v.set_split(true, cx));
+                            }
+                        });
+                    }));
+                }
+            }
+        }
+        #[derive(Clone, Copy)]
+        enum Op {
+            Ask(usize),
+            Revert(usize),
+            Undo,
+        }
+        let mut ops: Vec<(f64, Op)> = Vec::new();
+        if let Some(n) = fs.diff_ask {
+            ops.push((fs.diff_ask_after, Op::Ask(n)));
+        }
+        if let Some(n) = fs.diff_revert {
+            ops.push((fs.diff_revert_after, Op::Revert(n)));
+        }
+        if let Some(after) = fs.diff_undo_after {
+            ops.push((after, Op::Undo));
+        }
+        for (after, op) in ops {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(after.max(0.0)))
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(view) = this.editor.read(cx).active_diff() else {
+                        stat("diff_automation result=no_diff_tab");
+                        return;
+                    };
+                    view.update(cx, |v, cx| match op {
+                        Op::Ask(n) => v.request_revert(n, window, cx),
+                        Op::Revert(n) => v.revert(n, window, cx),
+                        Op::Undo => v.undo_last(window, cx),
+                    });
+                });
+            }));
         }
     }
 

@@ -5,8 +5,9 @@
 //!   呼ぶ（UI のスレッドでファイルを読み書きしない）
 //! - 仮のタブ（Zed と同じ）: 木のシングルクリックで開き、次のシングルクリックで置き換わる。編集するか
 //!   ダブルクリックで固定になる
-//! - 外部の変更は、保存の時・タブを選んだ時・窓が前面に戻った時だけ調べる（常時の監視は S4b）。変更が
-//!   無ければ静かに読み直し、編集中なら帯で知らせるだけで勝手に捨てない
+//! - 外部の変更は、保存の時・タブを選んだ時・窓が前面に戻った時と、ファイルの監視（S4b。窓全体が
+//!   持つ）の知らせで調べる。変更が無ければ静かに読み直し、編集中なら帯で知らせるだけで勝手に捨てない
+//! - 差分のタブ（S4b。`diff_view.rs`）も同じタブの帯に並べる
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -25,6 +26,7 @@ use teraclaw_editor::{
 };
 
 use super::chrome::{TAB_H, TEXT, TEXT_SMALL};
+use super::diff_view::{DiffView, DiffViewEvent};
 
 /// D から窓全体への知らせ。
 #[derive(Clone, Debug)]
@@ -32,6 +34,8 @@ pub enum EditorEvent {
     /// タブの並び・選択・仮のタブが変わった（ui-state に保存する）。
     TabsChanged,
     Notice(String),
+    /// 差分のタブがファイルを書いた（塊の取り消し・その取り消し。S4b）。
+    FileWritten(PathBuf),
 }
 
 /// タブの上の帯（衝突・外部の変更・失敗）。
@@ -87,6 +91,8 @@ struct EditorTab {
     lines: usize,
     banner: Option<Banner>,
     busy: bool,
+    /// 差分のタブ（S4b）。あれば本文は差分で、エディタの状態は持たない。
+    diff: Option<Entity<DiffView>>,
     _subs: Vec<Subscription>,
 }
 
@@ -135,6 +141,8 @@ pub struct EditorPanel {
     initial_edit: Option<InitialEdit>,
     /// 自動の選択の順番が来た帯（描画の中で窓を受け取って押す）。
     pending_resolve: Option<(u64, Resolve)>,
+    /// 差分のタブの結果を標準エラーに出す（`TERACLAW_GIT_LOG=1`）。
+    git_log: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -160,10 +168,13 @@ impl EditorPanel {
                 {
                     state.update(cx, |s, cx| s.focus(window, cx));
                 }
-                // 窓が前面に戻ったら、開いているタブの外部の変更を調べる
+                // 窓が前面に戻ったら、開いているタブの外部の変更を調べる（選んでいる差分のタブは作り直す）
                 let uids: Vec<u64> = this.tabs.iter().map(|t| t.uid).collect();
                 for uid in uids {
                     this.check_external(uid, window, cx);
+                }
+                if let Some(d) = this.active_diff() {
+                    d.update(cx, |d, cx| d.reload(cx));
                 }
             } else if let Some(state) = this.active_state()
                 && state.read(cx).focus_handle(cx).is_focused(window)
@@ -184,8 +195,13 @@ impl EditorPanel {
             auto_resolve,
             initial_edit,
             pending_resolve: None,
+            git_log: false,
             _subs: subs,
         }
+    }
+
+    pub fn set_git_log(&mut self, on: bool) {
+        self.git_log = on;
     }
 
     fn active_tab(&self) -> Option<&EditorTab> {
@@ -241,10 +257,11 @@ impl EditorPanel {
     // ---- 保存と復元 ----
 
     pub fn saved(&self) -> SavedEditor {
+        // 差分のタブは復元しない（開くたびに作り直すもの）
         let tabs: Vec<&EditorTab> = self
             .tabs
             .iter()
-            .filter(|t| t.load_error.is_none())
+            .filter(|t| t.load_error.is_none() && t.diff.is_none())
             .collect();
         let active = self
             .active
@@ -274,7 +291,11 @@ impl EditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
+        if let Some(i) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.diff.is_none())
+        {
             if !preview && self.tabs[i].preview {
                 self.tabs[i].preview = false;
                 cx.emit(EditorEvent::TabsChanged);
@@ -305,6 +326,7 @@ impl EditorPanel {
             lines: 0,
             banner: None,
             busy: false,
+            diff: None,
             _subs: Vec::new(),
         };
         // 仮のタブは、変更の無い今の仮のタブと置き換える（Zed と同じ）
@@ -336,6 +358,166 @@ impl EditorPanel {
         self.load(uid, window, cx);
         cx.emit(EditorEvent::TabsChanged);
         cx.notify();
+    }
+
+    /// 差分のタブを開く（開いていれば選んで作り直す。S4b）。
+    pub fn open_diff(
+        &mut self,
+        path: PathBuf,
+        orig: Option<PathBuf>,
+        root: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DiffView> {
+        if let Some(i) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.diff.is_some())
+        {
+            let view = self.tabs[i].diff.clone();
+            self.activate(i, window, cx);
+            if let Some(v) = &view {
+                v.update(cx, |v, cx| {
+                    v.orig = orig;
+                    v.reload(cx)
+                });
+                let focus = v.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                return v.clone();
+            }
+        }
+        self.next_uid += 1;
+        let uid = self.next_uid;
+        let weak = cx.entity().downgrade();
+        let history = self.history.clone();
+        let log = self.git_log;
+        let (p, o) = (path.clone(), orig);
+        let view = cx.new(|cx| DiffView::new(p, o, history, weak, log, cx));
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            move |this, _, ev: &DiffViewEvent, window, cx| this.on_diff_event(uid, ev, window, cx),
+        );
+        let tab = EditorTab {
+            uid,
+            language: language_for(&path),
+            path,
+            root,
+            state: None,
+            load_error: None,
+            format: TextFormat {
+                line_ending: teraclaw_editor::LineEnding::Lf,
+                bom: false,
+            },
+            baseline: None,
+            saved: Rope::new(),
+            dirty: false,
+            preview: false,
+            read_only: None,
+            lines: 0,
+            banner: None,
+            busy: false,
+            diff: Some(view.clone()),
+            _subs: vec![sub],
+        };
+        let at = self
+            .active
+            .map_or(self.tabs.len(), |a| (a + 1).min(self.tabs.len()));
+        self.tabs.insert(at, tab);
+        self.active = Some(at);
+        let focus = view.read(cx).focus.clone();
+        if window.is_window_active() {
+            window.focus(&focus, cx);
+        }
+        cx.emit(EditorEvent::TabsChanged);
+        cx.notify();
+        view
+    }
+
+    fn on_diff_event(
+        &mut self,
+        uid: u64,
+        ev: &DiffViewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev {
+            DiffViewEvent::OpenFile(path) => {
+                let root = self.tab(uid).and_then(|t| t.root.clone());
+                self.open_file(path.clone(), root, false, true, window, cx);
+            }
+            DiffViewEvent::FileWritten(path) => {
+                // 同じファイルのエディタのタブ（保存していない変更は無い）を読み直す
+                let uids: Vec<u64> = self
+                    .tabs
+                    .iter()
+                    .filter(|t| t.diff.is_none() && &t.path == path)
+                    .map(|t| t.uid)
+                    .collect();
+                for u in uids {
+                    self.check_external(u, window, cx);
+                }
+                cx.emit(EditorEvent::FileWritten(path.clone()));
+            }
+            DiffViewEvent::Notice(n) => cx.emit(EditorEvent::Notice(n.clone())),
+        }
+    }
+
+    /// `path` を開いているエディタのタブに、保存していない変更があるか。
+    pub fn is_dirty_path(&self, path: &Path) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.diff.is_none() && t.dirty && t.path == path)
+    }
+
+    /// 開いているファイル（エディタ・差分のタブ。監視の範囲の材料）。
+    pub fn open_paths(&self) -> Vec<PathBuf> {
+        self.tabs.iter().map(|t| t.path.clone()).collect()
+    }
+
+    /// 選んでいるタブが差分のタブならその中身。
+    pub fn active_diff(&self) -> Option<Entity<DiffView>> {
+        self.active_tab().and_then(|t| t.diff.clone())
+    }
+
+    /// 監視の知らせ: 変わったファイルのエディタのタブを調べ（未編集なら読み直し、編集中なら帯）、
+    /// 差分のタブを作り直す。
+    pub fn on_fs_changed(
+        &mut self,
+        paths: &std::collections::BTreeSet<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut files: Vec<u64> = Vec::new();
+        let mut diffs: Vec<Entity<DiffView>> = Vec::new();
+        for t in &self.tabs {
+            let hit = paths.contains(&t.path);
+            match &t.diff {
+                Some(d) => {
+                    let orig_hit = d.read(cx).orig.as_ref().is_some_and(|o| paths.contains(o));
+                    if hit || orig_hit {
+                        diffs.push(d.clone());
+                    }
+                }
+                None if hit => files.push(t.uid),
+                None => {}
+            }
+        }
+        for uid in files {
+            self.check_external(uid, window, cx);
+        }
+        for d in diffs {
+            d.update(cx, |d, cx| d.reload(cx));
+        }
+    }
+
+    /// Git の状態が変わった（HEAD・index）: 差分のタブを作り直す（HEAD の側が変わりうる）。
+    pub fn reload_diffs(&mut self, cx: &mut Context<Self>) {
+        let diffs: Vec<Entity<DiffView>> =
+            self.tabs.iter().filter_map(|t| t.diff.clone()).collect();
+        for d in diffs {
+            d.update(cx, |d, cx| d.reload(cx));
+        }
     }
 
     fn load(&mut self, uid: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -483,8 +665,11 @@ impl EditorPanel {
         self.active = Some(i);
         let uid = self.tabs[i].uid;
         if changed {
-            // タブを選んだら外部の変更を調べる
+            // タブを選んだら外部の変更を調べる（差分のタブは作り直す。監視の外の変更も拾う）
             self.check_external(uid, window, cx);
+            if let Some(d) = self.tabs[i].diff.clone() {
+                d.update(cx, |d, cx| d.reload(cx));
+            }
             cx.emit(EditorEvent::TabsChanged);
         }
         cx.notify();
@@ -1081,6 +1266,15 @@ impl EditorPanel {
                             cx.emit(EditorEvent::TabsChanged);
                         }
                     }))
+                    .when(tab.diff.is_some(), |d| {
+                        d.child(
+                            svg()
+                                .path("icons/file-diff.svg")
+                                .size(px(11.))
+                                .flex_none()
+                                .text_color(t.muted_foreground),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -1294,6 +1488,9 @@ impl Render for EditorPanel {
         let Some(tab) = self.active_tab() else {
             return root.child(self.render_empty(cx));
         };
+        if let Some(d) = &tab.diff {
+            return root.child(div().flex_1().min_h_0().child(d.clone()));
+        }
         root = root.child(self.render_path_row(tab, cx));
         if let Some(b) = self.render_banner(tab, cx) {
             root = root.child(b);

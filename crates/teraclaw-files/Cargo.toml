@@ -1,6 +1,6 @@
 [package]
 name = "teraclaw-files"
-description = "teraclaw のファイルの木のコア（GUI・OS 非依存）: フォルダの一覧、.gitignore の判定、遅延読み込みの木の状態、フォルダのタブ"
+description = "teraclaw のファイルの木のコア（GUI・OS 非依存）: フォルダの一覧、.gitignore の判定、遅延読み込みの木の状態、フォルダのタブ、Git の状態（git コマンド）、監視の範囲とまとめ方"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

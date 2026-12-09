@@ -4,14 +4,18 @@
 //! - [`ignore`] — `.gitignore` の判定
 //! - [`tree`] — 遅延読み込みの木の状態（展開・選択・キー操作）
 //! - [`folders`] — フォルダのタブと、展開の状態の復元のための読み込み
+//! - [`git`] — Git の状態の取得（`git` コマンド。読み取りだけ。S4b）
+//! - [`watch`] — ファイルの監視の範囲と、出来事のまとめ方（S4b）
 //!
 //! file-classifier（MIT、利用者のリポジトリ）の `tree.rs`・`listing.rs` を写して直した
 //! （各ファイルの先頭に出自を書いた）。設計は docs/steps/S4a-notes.md。
 
 pub mod folders;
+pub mod git;
 pub mod ignore;
 pub mod listing;
 pub mod tree;
+pub mod watch;
 
 pub use folders::{FolderTabs, Loaded, folder_label, load_tree, relative_path};
 pub use listing::{Entry, EntryKind, ListOptions, list_dir};

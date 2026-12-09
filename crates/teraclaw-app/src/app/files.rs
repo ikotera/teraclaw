@@ -5,10 +5,14 @@
 //! - フォルダの中身は、開いたときにだけバックグラウンドで読む（UI のスレッドでファイルを読まない）
 //! - クリックで選択・ファイルなら仮のタブで開く、ダブルクリックで固定のタブ、矢印キーで移動・開閉
 //!   （Zed のプロジェクトパネルと同じ）。右クリックは Reveal in Finder / Copy Path / Copy Relative Path
-//! - Git のタブは空の表示のまま（S4b）
+//! - Git のタブ（S4b）: 選んでいるフォルダのタブのリポジトリのブランチ・上流との差・変更の一覧。
+//!   行のクリックで D に差分のタブを開く（`git_list.rs`）
 
-use std::collections::HashSet;
+mod git_list;
+
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::native_menu::NativeMenu;
@@ -17,7 +21,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use teraclaw_core::ui_state::{SavedFiles, SavedFolder};
+use teraclaw_files::git::{Git, GitError, RepoInfo, Status};
 use teraclaw_files::{Entry, EntryKind, KeyResult, ListOptions, Tree, folder_label};
+
+pub use git_list::GitRow;
 
 use super::chrome::{TAB_H, TEXT, TEXT_SMALL, placeholder};
 use super::{
@@ -44,6 +51,59 @@ pub enum FilesEvent {
     /// タブ・展開の状態が変わった（ui-state に保存する）。
     StateChanged,
     Notice(String),
+    /// Git の一覧の行を押した: D に差分のタブを開く（S4b）。
+    OpenDiff {
+        /// 作業ツリーのファイル（絶対パス）。
+        path: PathBuf,
+        /// 名前の変更の元（絶対パス）。
+        orig: Option<PathBuf>,
+        root: PathBuf,
+    },
+    /// Git の状態を取り直した（G のブランチ・監視の範囲を更新する）。
+    GitChanged,
+}
+
+/// Git の取り直しの結果（リポジトリ、状態、ルートの書き方にそろえた一番上）。
+type GitLoad = Result<(Option<RepoInfo>, Option<Status>, Option<PathBuf>), GitError>;
+
+/// 監視の範囲の材料: (ルート, 展開しているフォルダ) の並び、`.git` の実体、変更のあるファイル。
+pub type WatchSource = (Vec<(PathBuf, Vec<PathBuf>)>, Vec<PathBuf>, Vec<PathBuf>);
+
+/// 1 つのフォルダのタブのリポジトリの状態（S4b）。
+pub(crate) struct RepoView {
+    pub info: Option<RepoInfo>,
+    /// リポジトリの一番上を、フォルダのタブのルートと同じ書き方にしたもの（`/var` と
+    /// `/private/var` のようなリンクの違いをそろえる。監視の出来事・差分のタブのパスに使う）。
+    pub top: Option<PathBuf>,
+    /// リポジトリかどうかを 1 回は調べた。
+    pub detected: bool,
+    pub status: Option<Status>,
+    pub error: Option<GitError>,
+    pub loading: bool,
+    /// 取り直しの途中で次の依頼が来た（終わったらもう一度）。
+    pub again: bool,
+    pub rows: Vec<GitRow>,
+    pub scroll: UniformListScrollHandle,
+    pub selected: Option<PathBuf>,
+    pub last_ms: Option<f64>,
+}
+
+impl Default for RepoView {
+    fn default() -> Self {
+        Self {
+            info: None,
+            top: None,
+            detected: false,
+            status: None,
+            error: None,
+            loading: false,
+            again: false,
+            rows: Vec::new(),
+            scroll: UniformListScrollHandle::new(),
+            selected: None,
+            last_ms: None,
+        }
+    }
 }
 
 /// 1 つのフォルダのタブ。
@@ -55,6 +115,7 @@ struct FolderView {
     scroll: UniformListScrollHandle,
     /// 自動で開いた（プロジェクトのフォルダ）。読めなければ黙って閉じる。
     auto: bool,
+    git: RepoView,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,12 +132,20 @@ pub struct FilesPanel {
     pub focus: FocusHandle,
     /// 右クリックした項目（メニューの操作の対象）。
     context_target: Option<PathBuf>,
+    /// git の呼び方（S4b）。
+    git: Git,
+    /// Git の取り直しの結果を標準エラーに出す（`TERACLAW_GIT_LOG=1`）。
+    git_log: bool,
 }
 
 impl EventEmitter<FilesEvent> for FilesPanel {}
 
+fn stat(line: &str) {
+    eprintln!("TERACLAW_STAT {line}");
+}
+
 impl FilesPanel {
-    pub fn new(hide_dimmed: bool, git_mode: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(hide_dimmed: bool, git_mode: bool, git_log: bool, cx: &mut Context<Self>) -> Self {
         Self {
             folders: Vec::new(),
             active: None,
@@ -84,6 +153,8 @@ impl FilesPanel {
             hide_dimmed,
             focus: cx.focus_handle(),
             context_target: None,
+            git: Git::default(),
+            git_log,
         }
     }
 
@@ -212,11 +283,13 @@ impl FilesPanel {
             error: None,
             scroll: UniformListScrollHandle::new(),
             auto,
+            git: RepoView::default(),
         });
         if activate || self.active.is_none() {
             self.active = Some(self.folders.len() - 1);
         }
-        self.load_folder(root, expanded, selected, cx);
+        self.load_folder(root.clone(), expanded, selected, true, cx);
+        self.refresh_git(&root, "open", cx);
         cx.emit(FilesEvent::StateChanged);
         cx.notify();
     }
@@ -227,6 +300,7 @@ impl FilesPanel {
         root: PathBuf,
         expanded: Vec<PathBuf>,
         selected: Option<PathBuf>,
+        scroll: bool,
         cx: &mut Context<Self>,
     ) {
         let opts = self.opts();
@@ -248,7 +322,8 @@ impl FilesPanel {
                             .restore(loaded.root, loaded.children, sel, selected.clone());
                         v.loaded = true;
                         v.error = None;
-                        if let Some(c) = v.tree.cursor {
+                        // 監視による読み直しでは位置を動かさない
+                        if scroll && let Some(c) = v.tree.cursor {
                             v.scroll.scroll_to_item(c, ScrollStrategy::Center);
                         }
                     }
@@ -300,6 +375,8 @@ impl FilesPanel {
         if ix < self.folders.len() && self.active != Some(ix) {
             self.active = Some(ix);
             cx.emit(FilesEvent::StateChanged);
+            // G のブランチは選んでいるタブのもの
+            cx.emit(FilesEvent::GitChanged);
             cx.notify();
         }
     }
@@ -333,7 +410,7 @@ impl FilesPanel {
             .map(|f| (f.root.clone(), f.tree.expanded_dirs(), f.tree.cursor_path()))
             .collect();
         for (root, exp, sel) in jobs {
-            self.load_folder(root, exp, sel, cx);
+            self.load_folder(root, exp, sel, true, cx);
         }
         cx.emit(FilesEvent::Notice(if self.hide_dimmed {
             "Hidden and ignored files are hidden".into()
@@ -552,6 +629,215 @@ impl FilesPanel {
         self.prompt_open_folder(cx);
     }
 
+    // ---- Git（S4b） ----
+
+    /// Files ⇄ Git の切り替え。Git にしたら選んでいるタブのリポジトリを取り直す。
+    pub fn set_mode(&mut self, git: bool, cx: &mut Context<Self>) {
+        let mode = if git { Mode::Git } else { Mode::Files };
+        if self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        if git && let Some(root) = self.active_root() {
+            self.refresh_git(&root, "mode", cx);
+        }
+        cx.notify();
+    }
+
+    /// `root` のフォルダのタブのリポジトリの状態を、バックグラウンドで取り直す（取り直しの途中なら、
+    /// 終わった後にもう一度）。
+    pub fn refresh_git(&mut self, root: &Path, reason: &'static str, cx: &mut Context<Self>) {
+        let git = self.git.clone();
+        let Some(v) = self.view_mut(root) else {
+            return;
+        };
+        if v.git.loading {
+            v.git.again = true;
+            return;
+        }
+        v.git.loading = true;
+        let known = v.git.info.clone();
+        let dir = root.to_path_buf();
+        let task = cx.background_executor().spawn(async move {
+            let started = Instant::now();
+            let info = match known {
+                Some(i) => Ok(Some(i)),
+                None => teraclaw_files::git::repo_info(&git, &dir),
+            };
+            let result = match info {
+                Ok(Some(info)) => {
+                    teraclaw_files::git::status(&git, &info.top).map(|st| (Some(info), Some(st)))
+                }
+                Ok(None) => Ok((None, None)),
+                Err(e) => Err(e),
+            };
+            let alias = match &result {
+                Ok((Some(info), _)) => Some(top_alias(&dir, &info.top)),
+                _ => None,
+            };
+            (result.map(|(i, s)| (i, s, alias)), started.elapsed())
+        });
+        let root = root.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let (result, elapsed) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_git(&root, result, elapsed, reason, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn finish_git(
+        &mut self,
+        root: &Path,
+        result: GitLoad,
+        elapsed: Duration,
+        reason: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let log = self.git_log;
+        let Some(v) = self.view_mut(root) else {
+            return;
+        };
+        let g = &mut v.git;
+        g.loading = false;
+        g.detected = true;
+        g.last_ms = Some(elapsed.as_secs_f64() * 1000.0);
+        match result {
+            Ok((info, status, alias)) => {
+                g.info = info;
+                g.top = alias;
+                g.error = None;
+                g.rows = status
+                    .as_ref()
+                    .map(git_list::build_rows)
+                    .unwrap_or_default();
+                if log {
+                    stat(&format!(
+                        "git_status reason={reason} repo={} entries={} ms={:.1} branch={}",
+                        g.info.is_some(),
+                        status.as_ref().map_or(0, |s| s.total()),
+                        elapsed.as_secs_f64() * 1000.0,
+                        status
+                            .as_ref()
+                            .map_or_else(String::new, |s| s.branch.label())
+                    ));
+                }
+                g.status = status;
+            }
+            Err(e) => {
+                if log {
+                    stat(&format!("git_status reason={reason} error={e:?}"));
+                }
+                g.error = Some(e);
+                g.status = None;
+                g.rows.clear();
+            }
+        }
+        let again = std::mem::take(&mut g.again);
+        cx.emit(FilesEvent::GitChanged);
+        cx.notify();
+        if again {
+            self.refresh_git(root, reason, cx);
+        }
+    }
+
+    /// 選んでいるフォルダのタブのリポジトリを取り直す（更新のボタン・⌘R）。
+    pub fn refresh_active_git(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+        if let Some(root) = self.active_root() {
+            self.refresh_git(&root, reason, cx);
+        }
+    }
+
+    /// G に出すブランチ（選んでいるフォルダのタブのリポジトリ）。
+    pub fn active_branch(&self) -> Option<(String, u32, u32)> {
+        let st = self.active_view()?.git.status.as_ref()?;
+        Some((st.branch.label(), st.branch.ahead, st.branch.behind))
+    }
+
+    /// 監視の範囲の材料: (ルート, 展開しているフォルダ)、`.git` の実体、変更のあるファイル。
+    pub fn watch_inputs(&self) -> WatchSource {
+        let folders = self
+            .folders
+            .iter()
+            .map(|f| (f.root.clone(), f.tree.expanded_dirs()))
+            .collect();
+        let mut git_dirs: Vec<PathBuf> = Vec::new();
+        let mut changed: Vec<PathBuf> = Vec::new();
+        for f in &self.folders {
+            if let (Some(info), Some(top)) = (&f.git.info, &f.git.top) {
+                if !git_dirs.contains(&info.git_dir) {
+                    git_dirs.push(info.git_dir.clone());
+                }
+                if let Some(st) = &f.git.status {
+                    changed.extend(st.entries.iter().map(|e| top.join(&e.path)));
+                }
+            }
+        }
+        (folders, git_dirs, changed)
+    }
+
+    /// 監視の出来事: `.git` の状態が変わったリポジトリと、作業ツリーで変わったパスから、Git を
+    /// 取り直すフォルダのタブのルートを返す。木の見えている階層が変わっていれば読み直す。
+    pub fn on_fs_changed(
+        &mut self,
+        paths: &BTreeSet<PathBuf>,
+        git_dirs: &BTreeSet<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Vec<PathBuf> {
+        let mut refresh: Vec<PathBuf> = Vec::new();
+        let mut reload: Vec<(PathBuf, Vec<PathBuf>, Option<PathBuf>)> = Vec::new();
+        for f in &self.folders {
+            if let (Some(info), Some(top)) = (&f.git.info, &f.git.top) {
+                let meta = git_dirs.contains(&info.git_dir);
+                let dot_git = top.join(".git");
+                let work = paths
+                    .iter()
+                    .any(|p| p.starts_with(top) && !p.starts_with(&dot_git));
+                if meta || work {
+                    refresh.push(f.root.clone());
+                }
+            } else if paths.iter().any(|p| p.starts_with(&f.root)) {
+                // まだリポジトリでない（後で git init された等）: 取り直して調べる
+                refresh.push(f.root.clone());
+            }
+            // 木: 見えている階層（ルートか展開しているフォルダ）の直下が変わった
+            let expanded = f.tree.expanded_dirs();
+            let visible = paths.iter().any(|p| {
+                p.parent()
+                    .is_some_and(|parent| parent == f.root || expanded.iter().any(|d| d == parent))
+            });
+            if visible && f.loaded && f.error.is_none() {
+                reload.push((f.root.clone(), expanded, f.tree.cursor_path()));
+            }
+        }
+        for (root, exp, sel) in reload {
+            self.load_folder(root, exp, sel, false, cx);
+        }
+        refresh
+    }
+
+    fn click_git_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        let Some(v) = self.active_view_mut() else {
+            return;
+        };
+        let root = v.root.clone();
+        let Some(top) = v.git.top.clone() else {
+            return;
+        };
+        let Some(GitRow::Entry(e)) = v.git.rows.get(ix).cloned() else {
+            return;
+        };
+        v.git.selected = Some(e.path.clone());
+        cx.emit(FilesEvent::OpenDiff {
+            path: top.join(&e.path),
+            orig: e.orig_path.as_ref().map(|o| top.join(o)),
+            root,
+        });
+        cx.notify();
+    }
+
     // ---- 描画 ----
 
     fn render_mode_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -579,8 +865,7 @@ impl FilesPanel {
                         .hover(|s| s.bg(t.list_hover))
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.mode = mode;
-                    cx.notify();
+                    this.set_mode(mode == Mode::Git, cx);
                 }))
                 .child(label)
         };
@@ -595,6 +880,28 @@ impl FilesPanel {
             .child(tab("files-mode-files", "Files", Mode::Files, cx))
             .child(tab("files-mode-git", "Git", Mode::Git, cx))
             .child(div().flex_1())
+            .when(self.mode == Mode::Git, |d| {
+                d.child(
+                    div()
+                        .id("git-refresh")
+                        .flex_none()
+                        .h_full()
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.list_hover))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.refresh_active_git("button", cx)
+                        }))
+                        .child(
+                            svg()
+                                .path("icons/refresh-cw.svg")
+                                .size(px(13.))
+                                .text_color(t.muted_foreground),
+                        ),
+                )
+            })
             .when(self.mode == Mode::Files, |d| {
                 // 「＋」は狭い窓でもフォルダのタブに隠れないよう、この帯に置く
                 d.child(
@@ -846,6 +1153,28 @@ impl FilesPanel {
     }
 }
 
+/// リポジトリの一番上（git が返す実体のパス）を、フォルダのタブのルートの書き方にそろえる。
+/// 例: ルート `/var/x/repo/sub`（実体 `/private/var/x/repo/sub`）、一番上 `/private/var/x/repo` →
+/// `/var/x/repo`。そろえられなければ git の値のまま。
+fn top_alias(root: &Path, top: &Path) -> PathBuf {
+    if root.starts_with(top) {
+        return top.to_path_buf();
+    }
+    let Ok(real) = std::fs::canonicalize(root) else {
+        return top.to_path_buf();
+    };
+    let Ok(rel) = real.strip_prefix(top) else {
+        return top.to_path_buf();
+    };
+    let mut alias = root.to_path_buf();
+    for _ in rel.components() {
+        if !alias.pop() {
+            return top.to_path_buf();
+        }
+    }
+    alias
+}
+
 /// OS ごとの「ファイルの場所を見る」の表記。
 #[cfg(target_os = "macos")]
 const REVEAL_LABEL: &str = "Reveal in Finder";
@@ -896,7 +1225,9 @@ impl Render for FilesPanel {
             .on_action(cx.listener(Self::on_open_folder))
             .child(self.render_mode_bar(cx));
         match self.mode {
-            Mode::Git => root.child(placeholder("Git", "Coming in a later version", cx)),
+            Mode::Git => root
+                .child(self.render_folder_tabs(cx))
+                .child(v_flex().flex_1().min_h_0().child(self.render_git(cx))),
             Mode::Files => root
                 .child(self.render_folder_tabs(cx))
                 .child(v_flex().flex_1().min_h_0().child(self.render_tree(cx))),

@@ -32,6 +32,9 @@ gpui-kit = { version = "=0.13.0", features = [
     "tree-sitter-diff",
     "tree-sitter-make",
 ] }
+# ファイルの監視（S4b。再帰しない監視だけを使う）。gpui-component が既に依存している版（CC0-1.0）。
+# 足してもビルドは増えない
+notify = "9.0.0"
 # データの取得のスレッドから UI へ結果を渡すチャンネルと、計測用の刻み（TERACLAW_TICKER=thread）。
 # gpui-component が既に使っている版
 smol = "2"

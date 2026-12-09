@@ -4,11 +4,13 @@
 //! - [`save`] — 安全な保存（衝突の判定・記録・一時ファイル → rename）と直前の保存の取り消し
 //! - [`history`] — 保存の記録（設定フォルダの `history/`。1 ファイル 20 版・合計 200 MB）
 //! - [`language`] — 拡張子 → 色分けの言語
+//! - [`hunks`] — 差分の塊と、塊ごとの取り消し・その取り消し（S4b）
 //!
 //! 設計は docs/steps/S4a-notes.md。
 
 pub mod document;
 pub mod history;
+pub mod hunks;
 pub mod language;
 pub mod save;
 
@@ -17,6 +19,7 @@ pub use document::{
     check_disk, decode, open,
 };
 pub use history::{History, Record, RecordKind};
+pub use hunks::{DiffLimits, DiffOutcome, FileDiff, Hunk, HunkError, LineKind};
 pub use language::{Language, language_for};
 pub use save::{Conflict, Reverted, SaveError, SaveMode, SaveRequest, Saved, revert_last, save};
 

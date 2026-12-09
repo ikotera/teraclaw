@@ -53,13 +53,20 @@ const OWN: [(&str, &str); 7] = [
     ),
 ];
 
-/// teraclaw の SVG を先に探し、無ければ GPUI Kit の既定の組から読む。
+// GPUI Kit の既定の組（`Assets`）に入っていない Lucide のアイコン（S4b: 差分のタブ・ブランチ）。
+// 使うものだけを埋め込む
+gpui_kit::assets::icon_assets!(ExtraIcons, [FileDiff, GitBranch]);
+
+/// teraclaw の SVG を先に探し、次に追加の Lucide、無ければ GPUI Kit の既定の組から読む。
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some((_, svg)) = OWN.iter().find(|(p, _)| *p == path) {
             return Ok(Some(Cow::Borrowed(svg.as_bytes())));
+        }
+        if let Ok(Some(svg)) = ExtraIcons.load(path) {
+            return Ok(Some(svg));
         }
         gpui_kit::assets::Assets.load(path)
     }

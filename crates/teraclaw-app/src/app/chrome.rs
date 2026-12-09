@@ -320,6 +320,32 @@ impl Workspace {
                     .min_w_0()
                     .gap_3()
                     .justify_end()
+                    .when_some(
+                        self.files.read(cx).active_branch(),
+                        |d, (b, ahead, behind)| {
+                            // 選んでいるフォルダのタブのリポジトリのブランチ（S4b）
+                            d.child(
+                                h_flex()
+                                    .flex_none()
+                                    .min_w_0()
+                                    .gap_1()
+                                    .items_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/git-branch.svg")
+                                            .size(px(11.))
+                                            .flex_none()
+                                            .text_color(t.muted_foreground),
+                                    )
+                                    .child(div().max_w(px(160.)).truncate().child(b))
+                                    .when(ahead + behind > 0, |d| {
+                                        d.child(
+                                            div().flex_none().child(format!("↑{ahead} ↓{behind}")),
+                                        )
+                                    }),
+                            )
+                        },
+                    )
                     .when_some(self.editor.read(cx).status(cx), |d, st| {
                         // 選んでいるエディタのタブ: カーソルの行・桁、改行コード、言語
                         d.child(

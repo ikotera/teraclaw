@@ -60,6 +60,20 @@
 //! - `TERACLAW_UI_FOCUS=editor|files` : 起動後にフォーカスを置く区画
 //! - `TERACLAW_EDITOR_LOG=1`       : 開く・保存・取り消しの結果を標準エラーに `TERACLAW_STAT` で出す（本文は出さない）
 //!
+//! Git と差分（S4b。合成イベントを使わずに確かめるため）:
+//! - `TERACLAW_GIT_LOG=1`          : Git の取り直し・監視・差分のタブ・塊の取り消しの結果を `TERACLAW_STAT` で出す
+//! - `TERACLAW_GIT_WATCH=0`        : ファイルの監視をしない（手動の更新と、窓が前面に戻ったときの確認だけ）
+//! - `TERACLAW_UI_DIFF_OPEN=a.rs`  : 差分のタブで開くファイル（絶対パスか、選んだフォルダのタブからの相対）
+//! - `TERACLAW_UI_DIFF_ORIG=b.rs`  : その名前の変更の元（HEAD の側をこのパスで読む）
+//! - `TERACLAW_UI_DIFF_OPEN_AFTER=秒` : 差分のタブをその秒数の後に開く（既定は起動時。エディタのタブの
+//!   自動の編集を先に済ませるため）
+//! - `TERACLAW_UI_DIFF_SPLIT=1`    : 差分を左右に並べて出す
+//! - `TERACLAW_UI_DIFF_ASK=N`・`TERACLAW_UI_DIFF_ASK_AFTER=秒` : その秒数の後に N 番目（0 から）の塊の
+//!   「Revert Hunk」を押したときと同じ確認の帯を出す（書かない）
+//! - `TERACLAW_UI_DIFF_REVERT=N`・`TERACLAW_UI_DIFF_REVERT_AFTER=秒` : その秒数の後に N 番目の塊を取り消す
+//!   （確認の帯の「Revert Hunk」を押したのと同じ）
+//! - `TERACLAW_UI_DIFF_UNDO_AFTER=秒` : その秒数の後に、差分のタブで ⌘Z と同じ取り消しを行う
+//!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
@@ -128,6 +142,18 @@ pub struct FilesSettings {
     pub close_after: Option<f64>,
     pub focus: Option<String>,
     pub log: bool,
+    // S4b
+    pub git_log: bool,
+    pub watch: bool,
+    pub diff_open: Option<String>,
+    pub diff_orig: Option<String>,
+    pub diff_open_after: Option<f64>,
+    pub diff_split: bool,
+    pub diff_ask: Option<usize>,
+    pub diff_ask_after: f64,
+    pub diff_revert: Option<usize>,
+    pub diff_revert_after: f64,
+    pub diff_undo_after: Option<f64>,
 }
 
 impl FilesSettings {
@@ -168,6 +194,17 @@ impl FilesSettings {
             close_after: parse("TERACLAW_UI_EDITOR_CLOSE_AFTER"),
             focus: var("TERACLAW_UI_FOCUS"),
             log: flag("TERACLAW_EDITOR_LOG"),
+            git_log: flag("TERACLAW_GIT_LOG"),
+            watch: var("TERACLAW_GIT_WATCH").is_none_or(|v| v != "0"),
+            diff_open: var("TERACLAW_UI_DIFF_OPEN"),
+            diff_orig: var("TERACLAW_UI_DIFF_ORIG"),
+            diff_open_after: parse("TERACLAW_UI_DIFF_OPEN_AFTER"),
+            diff_split: flag("TERACLAW_UI_DIFF_SPLIT"),
+            diff_ask: parse("TERACLAW_UI_DIFF_ASK"),
+            diff_ask_after: parse("TERACLAW_UI_DIFF_ASK_AFTER").unwrap_or(2.5),
+            diff_revert: parse("TERACLAW_UI_DIFF_REVERT"),
+            diff_revert_after: parse("TERACLAW_UI_DIFF_REVERT_AFTER").unwrap_or(3.0),
+            diff_undo_after: parse("TERACLAW_UI_DIFF_UNDO_AFTER"),
         }
     }
 }

@@ -40,6 +40,8 @@ pub enum RecordKind {
     Overwrite,
     /// 「Revert Last Save」による書き戻し。
     Revert,
+    /// 差分のタブの「Revert Hunk」（塊だけを HEAD に戻した。S4b）。
+    RevertHunk,
 }
 
 /// 記録の 1 件（1 回の保存）。

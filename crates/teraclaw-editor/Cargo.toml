@@ -1,6 +1,6 @@
 [package]
 name = "teraclaw-editor"
-description = "teraclaw のエディタのコア（GUI 非依存）: 文書の読み込みの判定、改行・BOM の保持、安全な保存と保存の記録・取り消し、言語の判定"
+description = "teraclaw のエディタのコア（GUI 非依存）: 文書の読み込みの判定、改行・BOM の保持、安全な保存と保存の記録・取り消し、言語の判定、差分の塊と塊ごとの取り消し"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,9 @@ serde.workspace = true
 serde_json.workspace = true
 # 内容のハッシュ（外部の変更の判定・保存の記録）。GUI の依存が既に Cargo.lock に持つ版（MIT OR Apache-2.0）
 sha2 = "0.10"
+# 差分（塊ごとの取り消し。S4b）。GPUI Kit が既に依存している版（Apache-2.0）。アプリでは Kit と
+# 同じ版にまとまり、ビルドは増えない
+similar = "2.7"
 
 [lints]
 workspace = true

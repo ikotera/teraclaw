@@ -6,11 +6,13 @@
 
 pub mod chat;
 pub mod chrome;
+pub mod diff_view;
 pub mod editor;
 pub mod files;
 mod gateway_auth;
 pub mod sessions;
 pub mod settings;
+mod watcher;
 pub mod workspace;
 
 use std::path::PathBuf;
@@ -137,6 +139,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-alt-c", CopyPath, Some("FileTree")),
         KeyBinding::new("cmd-alt-shift-c", CopyRelativePath, Some("FileTree")),
         KeyBinding::new("cmd-alt-r", RevealInFinder, Some("FileTree")),
+        // S4b: 差分のタブでは ⌘Z が直前の「Revert Hunk」を戻す
+        KeyBinding::new("cmd-z", Undo, Some("DiffView")),
     ]);
 }
 
