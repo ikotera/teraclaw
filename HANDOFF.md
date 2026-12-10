@@ -1,14 +1,14 @@
 # teraclaw 引き継ぎ書
 
-- 更新日: 2026-12-10（S4b 完了・v0.7.0 の時点）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
-- 次にやること: **S4c（v0.8.0）**。S4b から先は実装していない
-- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.3 が S4c、§6 がテーマ、§8 が保存の安全策、§9 が Markdown）→ [S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
+- 更新日: 2026-12-10（S4c 完了・v0.8.0 の時点。§1〜§3・§4・§8・§9 の S4c 関係を追記）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
+- 次にやること: **S4d（端末、v0.9.0）**。S4c の前面の窓での確認（[S4c-notes](docs/steps/S4c-notes.md) §5・§9）も残っている
+- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.4 以降が S4d・S4e）→ [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
 - 食い違ったら PLAN.md が優先。「現状」の項（プロセス・ディスク・負荷）は 2026-12-10 12:19〜12:22 JST の時点の値で、**再開時に必ず確かめ直す**
 
 ## 1. 現状（確認済みの事実）
 
 - リポジトリ: `ikotera/teraclaw`（非公開）、ローカル `~/Github/teraclaw`、`main`。このドキュメント更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
-- 完了: S0〜S4b（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分）
+- 完了: S0〜S4c（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分、S4c テーマ・自動保存・Markdown・ファイル操作・⌘P）。S4c の版上げ・commit・push・`/Applications` の入れ替えは、実装したサブエージェントではなく指揮役が行う（この文書の更新時点では未実施。`git log` で確かめる）
 - 入れ替え済み: `/Applications/teraclaw.app` と `~/.local/bin/teraclaw-cli` は v0.7.0（GUI 約 33.9 MB、CLI 1.7 MB）
 - 12:19〜12:22 の Mac: ディスク空き 16〜17 GB。負荷（load average）は 12:22 に 39 と高かった（他のセッションのビルド等の可能性。未調査）。zeroclaw gateway は `pgrep` で見えなかった
 
@@ -18,11 +18,14 @@
 - 言語: **画面の文言はすべて英語**（R-042。メニュー・CLI の出力も）。文書・コメントは日本語
 - 日本語 IME: 利用者が S0・S2 のときに確認して問題なし。S3 以降の入力欄（送信の Return・変換中の Return）の実操作は未確認
 - 配置: layout.svg の A〜G、「標準タイトルバーの下にタブを置く」位置は利用者承認済み（信号機と同じ段には上げない）
-- ステップの分け方（Q20、**推奨をすべて承認済み**）: S4a ファイルの木とエディタの基本（済）／S4b Git と差分（済）／S4c 使い心地（v0.8.0）／S4d 端末（v0.9.0）／S4e 言語サーバー（v0.10.0）。S5 以降は 0.11.0〜0.15.0 に繰り下げ済み
+- ステップの分け方（Q20、**推奨をすべて承認済み**）: S4a ファイルの木とエディタの基本（済）／S4b Git と差分（済）／S4c 使い心地（済、v0.8.0）／S4d 端末（v0.9.0）／S4e 言語サーバー（v0.10.0）。S5 以降は 0.11.0〜0.15.0 に繰り下げ済み
   - 自動保存の既定は「フォーカスが外れたら」、Git は表示と塊の取り消しまで（ステージ・commit・push は入れない）、保存の記録は 1 ファイル 20 版・合計 200 MB、D のタブは Zed と同じ仮のタブ、端末はタブで複数、言語サーバーは Rust・Python・TS/JS から同時に 2 つまで（使わなくなって 10 分で止める）
 - R-045（定期ジョブの GUI。gateway の cron＋launchd＋cron）は **S5** に割り当て済み。システムのジョブの変更範囲（Q21）は未決で、S5 の着手時に利用者へ確認する（S4c〜S4e では扱わない）
 
-### S4c で作るもの（S4-plan §3.3、PLAN §8.2）
+### S4c で作ったもの（S4-plan §3.3、PLAN §8.2・§8.4。詳細は S4c-notes）
+
+- 下の 3 項は着手前の計画。結果: テーマの外観への追従は確かめた（アプリの中の `Theme::change`）。Kit に無い構文キーは 10 個ではなく 9 個。⌘⇧F は後回しのまま
+- テーマを使うには、`~/.config/teraclaw/themes/` に `MATLAB.json` を置くか、`settings.json` の `editor.theme_file` で指す（利用者の本番の設定は触っていない）。無いと起動のたびに知らせの帯が出る
 
 - テーマ LightMATLAB / DarkMATLAB: 原本は `../matlab-themes/zed/MATLAB.json`（Zed 形式を読む案。S4-plan §6）。Kit の構文キーに無い 10 個は親の色で代用され、DarkMATLAB で一部の色が変わる点を PLAN に書く。**「Kit の `Theme` に渡せば外観の切り替えに追従する」は推測で、最初に確かめる**
 - 字体・行間（`Editor` の `.font_family`／`.text_size`／`.line_height` で上書き）。自動保存（衝突・UTF-8 でない・読み取り専用では保存しない。続けての自動保存は記録を 1 つにまとめる）。Markdown のソース⇄プレビュー（⌘⇧V。プレビューでの編集は対象外）。木でのファイル操作（新規・名前の変更・ゴミ箱・移動、⌘Z。計画 → 記録 → 実行 → 取り消し）。⌘P
@@ -30,12 +33,13 @@
 
 ## 3. 実装の地図
 
-- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。計画にある `teraclaw-terminal`（S4d）・`teraclaw-mac`・`teraclaw-hermes` はまだ無い
+- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。S4c で `teraclaw-mac`（ゴミ箱）を足し、`members`・`default-members` の両方に入れた。計画にある `teraclaw-terminal`（S4d）・`teraclaw-hermes` はまだ無い
 - 主なもの（詳細は各ステップの記録）:
   - `teraclaw-core`: モデル、共通の窓口 `Backend`、状態機械、集計、認証情報の保管の trait（`keyring` 3.6.3）、`SecretString`
   - `teraclaw-zeroclaw`: gateway の REST・WebSocket・ペアリング（同期の `ureq`＋`tungstenite`）
-  - `teraclaw-files`: 木の状態、フォルダのタブ、`.gitignore`、`git.rs`（git の読み取り）、`watch.rs`（監視の範囲）
-  - `teraclaw-editor`: 読み込みの判定、安全な保存、保存の記録と取り消し（`history.rs`）、`hunks.rs`（塊の取り消し）
+  - `teraclaw-files`: 木の状態、フォルダのタブ、`.gitignore`、`git.rs`（git の読み取り）、`watch.rs`（監視の範囲）、`ops.rs`（ファイル操作と取り消し、記録は `file-ops/journal.jsonl`）、`fuzzy.rs`・`scan.rs`（⌘P）
+  - `teraclaw-editor`: 読み込みの判定、安全な保存、保存の記録と取り消し（`history.rs`）、`hunks.rs`（塊の取り消し）、`theme.rs`・`config.rs`（`settings.json` の `editor`）・`autosave.rs`・`markdown.rs`
+  - `teraclaw-mac`: ゴミ箱（`NSFileManager`）
   - `teraclaw-app`: `src/app/` に `chat`・`editor`・`diff_view`・`files`・`sessions`・`workspace`・`watcher`・`gateway_auth`・`settings`（確認用の環境変数の一覧）など
 - ファイルの木・安全な保存・履歴・差分・監視は**既存実装を読んで再利用する**（作り直さない）。S4c のファイル操作・自動保存は S4a の `save`（`SaveMode`、記録の種類）を通す
 - file-classifier（`../file-classifier`、MIT、利用者のリポジトリ）は木の状態・記録・`run_git`・パニックの記録を流用済みで、今後も使える。ただし GPUI の版が違う（file-classifier は `gpui 0.2`、teraclaw は `gpui-pre 0.3.16`）ので画面の部品は丸ごとコピーせず、Kit に同じ部品があればそちらを優先する（S4-plan §4.1）
@@ -51,12 +55,14 @@ cargo build -p teraclaw-app --release -j 4  # リリースビルド（並列は 
 TERACLAW_DEMO=1 target/release/teraclaw     # デモのデータで起動。gateway に繋がない
 scripts/bundle.sh                           # dist/teraclaw.app を作る
 scripts/bundle.sh --install                 # 作って /Applications に入れる（起動中なら終了させて置換）
-scripts/bump_version.sh minor               # 版を上げて commit・タグ（S4c 完了時に v0.8.0）
+scripts/bump_version.sh minor               # 版を上げて commit・タグ（S4d 完了時に v0.9.0）
 python3 -I scripts/s4a_check.py flows       # shots / measure もある
 python3 -I scripts/s4b_check.py flows       # shots / measure もある（実際の usage はスクリプトで確認）
+python3 -I scripts/s4c_check.py flows       # shots <出力先> / measure もある
 ```
 
-- 最新の検証（S4b。親が 2026-12-10 に再実行）: `cargo test` 190 件＋`cargo test -p teraclaw-app` 25 件＝215 件が通過、clippy は両方とも警告 0。画面は親が確認した。**クリック・キーの実操作は未確認**（S4b-notes §9 に利用者に試してもらう手順がある）
+- 最新の検証（S4c。親のレビューで保留の後、実装したサブエージェントが 2026-12-10 15 時台に実行。指揮役の流し直しは未）: `cargo test` 235 件＋`cargo test -p teraclaw-app` 29 件＝264 件が通過（ignored 1）、clippy は両方とも警告 0、`s4c_check.py flows` 全件 ok
+- その前の検証（S4b。親が 2026-12-10 に再実行）: `cargo test` 190 件＋`cargo test -p teraclaw-app` 25 件＝215 件が通過、clippy は両方とも警告 0。画面は親が確認した。**クリック・キーの実操作は未確認**（S4b-notes §9 に利用者に試してもらう手順がある）
 
 ## 5. 認証・署名
 
@@ -85,6 +91,9 @@ python3 -I scripts/s4b_check.py flows       # shots / measure もある（実際
 
 ## 8. 既知の未確認・制限
 
+- S4c のファイル操作は、親のレビューで保留の後に直した（予定の記録の先書きと同期、上書きしない rename、完了の無い操作は取り消さない。S4c-notes §3.1）。`ops.rs` を直すときは、この順と「普通の rename に戻さない」を崩さない
+- S4c: プレビューを開いたときにカーソルの段落まで送る処理は、隠れた窓では効かず（GPUI が表示の同期を止める）、前面では未確認。裏の窓ではフォーカスの出来事が来ないため、「フォーカスが外れたら」の自動保存は同じ関数を直接呼んで確かめた。キー・ドラッグ・OS の確認の窓・本物のゴミ箱は未確認（S4c-notes §9）。DarkMATLAB は 3 キーと `module`・`namespace` で Zed と色が違う。⌘P の窓を開いたままだと無操作の CPU が 10 秒で 0.08〜0.14 秒。`cargo fmt --check` は S4c で触っていない `teraclaw-zeroclaw/tests/transcript_recordings.rs` で差が出る（既存）
+
 - S4b: 未追跡・削除・バイナリ・巨大な差分は理由を表示するだけで塊の取り消しはできない。監視は再帰せず最大 400 か所。深い未展開フォルダの新しい変更は手動更新（↻・⌘R）か窓が前面に戻ったときに反映。狭い窓で塊の行の「Revert Hunk」が右端で切れる。前面での定常 CPU・スクロールは未計測
 - 数式・mermaid は未対応（R-023 は未達）、通知・Dock のバッジなし、画像の添付・会話ごとのモデル変更の API なし
 - 窓を 820×560 にすると描画が止まった現象は、後で 9 回試して再現しなかった。**解決とは断定できない**
@@ -96,7 +105,7 @@ python3 -I scripts/s4b_check.py flows       # shots / measure もある（実際
 1. `git status`・`git log -1`・`git fetch` で `main` が `origin/main` と一致するか確かめる
 2. `uptime`・`df -h /`・`pgrep -fl zeroclaw`・`pgrep -fl teraclaw` で負荷・空き・プロセスを確かめる（ビルドの前に）
 3. WISHLIST.md の `git diff` と、PLAN §7.3 に最後に転記した後の `git log -p -- WISHLIST.md` を見て、利用者が足した要望を拾う
-4. S4c を PLAN §8.2・S4-plan §3.3 に従って着手。版を上げる前に `git diff --cached --stat` で PLAN.md が入っていることを確かめる
+4. S4d を PLAN §8.2・S4-plan に従って着手。版を上げる前に `git diff --cached --stat` で PLAN.md が入っていることを確かめる
 
 ## 10. PLAN.md の整合について（大規模な修正はしていない）
 

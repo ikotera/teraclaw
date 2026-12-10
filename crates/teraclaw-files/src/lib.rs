@@ -6,14 +6,19 @@
 //! - [`folders`] — フォルダのタブと、展開の状態の復元のための読み込み
 //! - [`git`] — Git の状態の取得（`git` コマンド。読み取りだけ。S4b）
 //! - [`watch`] — ファイルの監視の範囲と、出来事のまとめ方（S4b）
+//! - [`ops`] — 木でのファイル操作（新規・名前の変更・移動・ゴミ箱）の計画・実行・記録・取り消し（S4c）
+//! - [`scan`]・[`fuzzy`] — ⌘P の候補の走査とあいまい一致（S4c）
 //!
 //! file-classifier（MIT、利用者のリポジトリ）の `tree.rs`・`listing.rs` を写して直した
 //! （各ファイルの先頭に出自を書いた）。設計は docs/steps/S4a-notes.md。
 
 pub mod folders;
+pub mod fuzzy;
 pub mod git;
 pub mod ignore;
 pub mod listing;
+pub mod ops;
+pub mod scan;
 pub mod tree;
 pub mod watch;
 

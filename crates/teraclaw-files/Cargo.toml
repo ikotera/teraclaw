@@ -1,13 +1,21 @@
 [package]
 name = "teraclaw-files"
-description = "teraclaw のファイルの木のコア（GUI・OS 非依存）: フォルダの一覧、.gitignore の判定、遅延読み込みの木の状態、フォルダのタブ、Git の状態（git コマンド）、監視の範囲とまとめ方"
+description = "teraclaw のファイルの木のコア（GUI・OS 非依存）: フォルダの一覧、.gitignore の判定、遅延読み込みの木の状態、フォルダのタブ、Git の状態（git コマンド）、監視の範囲とまとめ方、ファイル操作と取り消し、⌘P の走査とあいまい一致"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# 依存を持たない（標準ライブラリだけ）。GUI からはバックグラウンドのスレッドで呼ぶ
+# GUI からはバックグラウンドのスレッドで呼ぶ。serde・serde_json はファイル操作の記録（S4c）。
+# どちらもワークスペースの既存の版
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# 上書きしない rename（macOS の renameatx_np(RENAME_EXCL)・Linux の renameat2(RENAME_NOREPLACE)）を
+# 安全なバインディングで呼ぶ（S4c。unsafe を書かない）。Cargo.lock に既にある版（gpui 等が依存）
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
 
 [lints]
 workspace = true

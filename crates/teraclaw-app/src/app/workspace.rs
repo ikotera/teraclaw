@@ -30,6 +30,8 @@ use teraclaw_core::{Backend, Timestamp};
 use super::chat::{ChatEvent, ChatPanel};
 use super::chrome::{self, STATUS_H, TAB_H, placeholder};
 use super::editor::{EditorEvent, EditorPanel, InitialEdit, Resolve, resolve_spec};
+use super::editor_theme::{self, EditorStyle};
+use super::file_finder::{FileFinder, FinderEvent};
 use super::files::{FilesEvent, FilesPanel};
 use super::settings::Settings;
 use super::watcher::FsWatch;
@@ -39,6 +41,7 @@ use super::{
     RevertLastSave, Save, SelectNext, SelectPrev, SetFacet, ShowProjectInFiles, SortProject,
     SortUpdated, ToggleArchive, ToggleHiddenFiles, ToggleSort, Unassign, Undo, ZoomWindow,
 };
+use super::{FindFile, ToggleMarkdownPreview};
 use crate::data::{Command, Snapshot, Worker};
 use crate::demo::DemoBackend;
 use crate::stats::{self, FrameStats};
@@ -55,6 +58,8 @@ pub struct Stores {
     pub persist_projects: bool,
     pub persist_archive: bool,
     pub warnings: Vec<String>,
+    /// エディタの設定（`settings.json` の `editor`。S4c）。
+    pub editor: teraclaw_editor::EditorConfig,
 }
 
 impl Stores {
@@ -62,6 +67,10 @@ impl Stores {
     pub fn load(dir: Option<PathBuf>, demo: Option<&DemoBackend>, settings: &Settings) -> Self {
         let nowhere = Path::new("/nonexistent-teraclaw");
         let base = dir.clone().unwrap_or_else(|| nowhere.to_path_buf());
+        let editor = dir
+            .as_deref()
+            .map(teraclaw_editor::EditorConfig::load)
+            .unwrap_or_default();
         if let Some(d) = demo {
             let mut archive = ArchiveStore::in_memory();
             if settings.demo_archived > 0
@@ -78,6 +87,7 @@ impl Stores {
                 persist_projects: false,
                 persist_archive: false,
                 warnings: Vec::new(),
+                editor,
             };
         }
         let mut warnings = Vec::new();
@@ -105,6 +115,7 @@ impl Stores {
             persist_projects,
             persist_archive,
             warnings,
+            editor,
         }
     }
 }
@@ -174,6 +185,8 @@ pub struct Workspace {
     close_confirmed: bool,
     /// 範囲を絞ったファイルの監視（S4b）。
     pub(super) watch: FsWatch,
+    /// ⌘P（S4c）。
+    finder: Option<(Entity<FileFinder>, Subscription)>,
     _subs: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -213,6 +226,7 @@ impl Workspace {
         worker: Worker,
         chat_src: (Option<Arc<dyn Backend>>, Option<String>),
         main_started: Instant,
+        theme_warnings: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -347,7 +361,34 @@ impl Workspace {
             });
         let editor =
             cx.new(|cx| EditorPanel::new(history, fs.log, auto_resolve, initial_edit, window, cx));
-        editor.update(cx, |e, _| e.set_git_log(fs.git_log));
+        editor.update(cx, |e, _| {
+            e.set_git_log(fs.git_log);
+            e.configure(
+                EditorStyle::from_config(&stores.editor),
+                stores.editor.autosave,
+            );
+        });
+        // 木のファイル操作（S4c）: ゴミ箱（試験は TERACLAW_TRASH_DIR のフォルダ）と記録の場所
+        let trash: Arc<dyn teraclaw_files::ops::Trash> = match &fs.trash_dir {
+            Some(d) => Arc::new(teraclaw_files::ops::FolderTrash {
+                dir: PathBuf::from(d),
+            }),
+            None => Arc::new(teraclaw_mac::SystemTrash),
+        };
+        let journal = stores
+            .dir
+            .as_deref()
+            .map(teraclaw_files::ops::Journal::in_config_dir);
+        files.update(cx, |f, cx| f.configure_ops(trash, journal, fs.log, cx));
+        if fs.log {
+            stat(&format!(
+                "editor_config source={:?} autosave={} theme_files={} warnings={}",
+                stores.editor.source,
+                stores.editor.autosave.label(),
+                stores.editor.theme_files.len(),
+                stores.editor.warnings.len() + theme_warnings.len()
+            ));
+        }
         subs.push(
             cx.subscribe_in(&files, window, |this, _, ev: &FilesEvent, window, cx| {
                 this.on_files_event(ev, window, cx)
@@ -360,6 +401,9 @@ impl Workspace {
                 EditorEvent::TabsChanged => {
                     this.save_ui_state_later(cx);
                     this.schedule_watch_update(cx);
+                    // 保存していない変更のあるファイルはゴミ箱に入れない（S4c）
+                    let dirty = this.editor.read(cx).dirty_paths();
+                    this.files.update(cx, |f, _| f.set_dirty_paths(dirty));
                 }
                 EditorEvent::Notice(n) => this.set_notice(n.clone(), cx),
                 EditorEvent::FileWritten(p) => this.on_file_written(p.clone(), cx),
@@ -414,13 +458,27 @@ impl Workspace {
             }));
         }
         Self::schedule_editor_automation(&fs, &mut tasks, window, cx);
-        for w in &stores.warnings {
+        Self::schedule_s4c_automation(&fs, &mut tasks, window, cx);
+        for w in stores
+            .warnings
+            .iter()
+            .chain(&stores.editor.warnings)
+            .chain(&theme_warnings)
+        {
             eprintln!("teraclaw: {w}");
         }
         let notice = stores
             .warnings
             .first()
-            .map(|w| SharedString::from(format!("Cannot read settings: {w}")));
+            .map(|w| SharedString::from(format!("Cannot read settings: {w}")))
+            .or_else(|| {
+                stores
+                    .editor
+                    .warnings
+                    .first()
+                    .or(theme_warnings.first())
+                    .map(|w| SharedString::from(w.clone()))
+            });
 
         Self {
             initial_select: settings.select,
@@ -462,6 +520,7 @@ impl Workspace {
             } else {
                 FsWatch::disabled(fs.git_log)
             },
+            finder: None,
             _subs: subs,
             _tasks: tasks,
         }
@@ -1419,6 +1478,179 @@ impl Workspace {
                 self.schedule_watch_update(cx);
                 cx.notify();
             }
+            FilesEvent::PathsMoved { from, to } => {
+                let (from, to) = (from.clone(), to.clone());
+                self.editor
+                    .update(cx, |e, cx| e.on_paths_moved(&from, &to, cx));
+            }
+            FilesEvent::PathsRemoved(p) => {
+                let p = p.clone();
+                self.editor
+                    .update(cx, |e, cx| e.on_paths_removed(&p, window, cx));
+            }
+        }
+    }
+
+    // ---- S4c: ⌘P・Markdown・試験用の自動の操作 ----
+
+    fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_finder(window, cx);
+    }
+
+    pub(super) fn open_finder(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<FileFinder> {
+        if let Some((f, _)) = &self.finder {
+            let f = f.clone();
+            f.update(cx, |f, cx| f.focus_input(window, cx));
+            return f;
+        }
+        let roots = self.files.read(cx).roots_active_first();
+        let log = self.settings.files.log;
+        let finder = cx.new(|cx| FileFinder::new(roots, log, window, cx));
+        let sub = cx.subscribe_in(
+            &finder,
+            window,
+            |this, _, ev: &FinderEvent, window, cx| match ev {
+                FinderEvent::Open { path, root } => {
+                    let (path, root) = (path.clone(), root.clone());
+                    this.close_finder(window, cx);
+                    this.editor.update(cx, |e, cx| {
+                        e.open_file(path, Some(root), false, true, window, cx);
+                        e.focus_editor(window, cx);
+                    });
+                }
+                FinderEvent::Dismiss => this.close_finder(window, cx),
+            },
+        );
+        finder.update(cx, |f, cx| f.focus_input(window, cx));
+        self.finder = Some((finder.clone(), sub));
+        cx.notify();
+        finder
+    }
+
+    fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finder.take().is_some() {
+            self.editor.update(cx, |e, cx| e.focus_editor(window, cx));
+            cx.notify();
+        }
+    }
+
+    fn on_toggle_markdown(
+        &mut self,
+        _: &ToggleMarkdownPreview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor
+            .update(cx, |e, cx| e.toggle_markdown(window, cx));
+    }
+
+    /// 試験用の自動の操作（S4c）。
+    fn schedule_s4c_automation(
+        fs: &super::settings::FilesSettings,
+        tasks: &mut Vec<Task<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let after = |secs: f64| Duration::from_secs_f64(secs.max(0.0));
+        if let Some(mode) = fs.appearance_switch {
+            let wait = after(fs.appearance_switch_after);
+            tasks.push(cx.spawn_in(window, async move |_, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = cx.update(|window, cx| {
+                    // OS の外観が変わったときに Workspace が呼ぶ sync_system_appearance と同じく、
+                    // Theme::change でそのモードの ThemeConfig を当て直す
+                    let m = match mode {
+                        super::settings::Appearance::Light => {
+                            gpui_kit::component::theme::ThemeMode::Light
+                        }
+                        super::settings::Appearance::Dark => {
+                            gpui_kit::component::theme::ThemeMode::Dark
+                        }
+                    };
+                    Theme::change(m, Some(window), cx);
+                    stat(&format!(
+                        "editor_theme when=switch {}",
+                        editor_theme::describe(cx)
+                    ));
+                });
+            }));
+        }
+        for &a in &fs.blur_after {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(after(a)).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.editor
+                        .update(cx, |e, cx| e.focus_then_blur(window, cx))
+                });
+            }));
+        }
+        for &a in &fs.deactivate_after {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(after(a)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.editor
+                        .update(cx, |e, cx| e.autosave_window_deactivated(cx))
+                });
+            }));
+        }
+        for (i, text) in fs.type_text.iter().enumerate() {
+            let text = text.clone();
+            let wait = after(fs.type_after + fs.type_every * i as f64);
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.editor
+                        .update(cx, |e, cx| e.type_text(&text, window, cx))
+                });
+            }));
+        }
+        for &t in &fs.md_toggle_after {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(after(t)).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.editor
+                        .update(cx, |e, cx| e.toggle_markdown(window, cx))
+                });
+            }));
+        }
+        for (i, op) in fs.ops.iter().enumerate() {
+            let op = op.clone();
+            let wait = after(fs.ops_after + fs.ops_every * i as f64);
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    stat(&format!("fileop_script op={op:?}"));
+                    this.files
+                        .update(cx, |f, cx| f.run_scripted_op(&op, window, cx))
+                });
+            }));
+        }
+        if let Some(q) = fs.finder_query.clone() {
+            let wait = after(fs.finder_after);
+            let open = fs.finder_open;
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let Ok(finder) = this.update_in(cx, |this, window, cx| {
+                    let f = this.open_finder(window, cx);
+                    f.update(cx, |f, cx| f.set_query(&q, window, cx));
+                    f.downgrade()
+                }) else {
+                    return;
+                };
+                let ok =
+                    super::file_finder::wait_settled(&finder, cx, Duration::from_secs(10)).await;
+                let _ = finder.update(cx, |f, cx| {
+                    let top: Vec<String> = f.result_paths().into_iter().take(5).collect();
+                    stat(&format!("finder_result settled={ok} top={top:?}"));
+                    if let Some(n) = open {
+                        f.open_index(n, cx);
+                    }
+                });
+            }));
         }
     }
 
@@ -1955,6 +2187,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_toggle_hidden_files))
             .on_action(cx.listener(Self::on_show_project_in_files))
+            .on_action(cx.listener(Self::on_find_file))
+            .on_action(cx.listener(Self::on_toggle_markdown))
             .on_mouse_move(cx.listener(Self::drag_move))
             .on_mouse_up(
                 MouseButton::Left,
@@ -1964,8 +2198,21 @@ impl Render for Workspace {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drag(cx)),
             )
+            .relative()
             .child(columns)
             .child(self.render_status_bar(cx))
+            .when_some(self.finder.as_ref().map(|(f, _)| f.clone()), |d, f| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(56.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(f),
+                )
+            })
             .child({
                 // 最後に paint される要素で、render の開始からの CPU の仕事の時間を記録する（S0 と同じ）
                 let started = self.measure.render_started.clone();

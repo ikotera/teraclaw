@@ -7,29 +7,36 @@
 //!   （Zed のプロジェクトパネルと同じ）。右クリックは Reveal in Finder / Copy Path / Copy Relative Path
 //! - Git のタブ（S4b）: 選んでいるフォルダのタブのリポジトリのブランチ・上流との差・変更の一覧。
 //!   行のクリックで D に差分のタブを開く（`git_list.rs`）
+//! - ファイル操作（S4c）: 新しいファイル・フォルダ（⌘N・⌥⌘N。行の中の入力欄で名前を決めてから作る）、
+//!   名前の変更（F2）、ドラッグでの移動、ゴミ箱（⌘⌫。確認を出す）、⌘Z で直前の操作を取り消す。
+//!   計画・実行・記録・取り消しはコア（`teraclaw_files::ops`）をバックグラウンドで呼ぶ
 
 mod git_list;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use teraclaw_core::ui_state::{SavedFiles, SavedFolder};
 use teraclaw_files::git::{Git, GitError, RepoInfo, Status};
+use teraclaw_files::ops::{self, Done, Journal, OpError, OpKind, Request, Trash};
 use teraclaw_files::{Entry, EntryKind, KeyResult, ListOptions, Tree, folder_label};
 
 pub use git_list::GitRow;
 
 use super::chrome::{TAB_H, TEXT, TEXT_SMALL, placeholder};
 use super::{
-    CopyPath, CopyRelativePath, OpenFolder, RevealInFinder, ToggleHiddenFiles, TreeCollapse,
-    TreeExpand, TreeNext, TreeOpen, TreePrev,
+    CancelEdit, CopyPath, CopyRelativePath, NewFile, NewFolder, OpenFolder, RenameItem,
+    RevealInFinder, ToggleHiddenFiles, TrashItem, TreeCollapse, TreeExpand, TreeNext, TreeOpen,
+    TreePrev, Undo,
 };
 
 /// 木の 1 行の高さ（Zed のプロジェクトパネルに近い）。
@@ -61,6 +68,55 @@ pub enum FilesEvent {
     },
     /// Git の状態を取り直した（G のブランチ・監視の範囲を更新する）。
     GitChanged,
+    /// ファイル・フォルダが動いた（名前の変更・移動・その取り消し。S4c）。
+    PathsMoved {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// ファイル・フォルダが消えた（ゴミ箱・新規の取り消し。S4c）。
+    PathsRemoved(PathBuf),
+}
+
+/// 木の行の中の入力欄（新しい項目の名前・名前の変更。S4c）。
+struct InlineEdit {
+    kind: EditKind,
+    root: PathBuf,
+    input: Entity<InputState>,
+    /// 確定の途中（バックグラウンドで実行中）。
+    committing: bool,
+    _subs: Vec<Subscription>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum EditKind {
+    New { dir: PathBuf, is_dir: bool },
+    Rename { path: PathBuf },
+}
+
+/// 木の中でドラッグしている項目（S4c）。
+#[derive(Clone, Debug)]
+pub struct DraggedItem {
+    pub path: PathBuf,
+    pub name: SharedString,
+}
+
+/// ドラッグ中にポインタに付いて動く小さな札。
+struct DragGhost(SharedString);
+
+impl Render for DragGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        div()
+            .px_2()
+            .py_0p5()
+            .rounded_sm()
+            .bg(t.list_active)
+            .border_1()
+            .border_color(t.list_active_border)
+            .text_size(px(TEXT))
+            .text_color(t.foreground)
+            .child(self.0.clone())
+    }
 }
 
 /// Git の取り直しの結果（リポジトリ、状態、ルートの書き方にそろえた一番上）。
@@ -136,6 +192,18 @@ pub struct FilesPanel {
     git: Git,
     /// Git の取り直しの結果を標準エラーに出す（`TERACLAW_GIT_LOG=1`）。
     git_log: bool,
+    // ---- S4c: ファイル操作 ----
+    edit: Option<InlineEdit>,
+    /// 取り消せる操作（新しいものが後ろ）。
+    undo_stack: Vec<Done>,
+    trash: Arc<dyn Trash>,
+    journal: Option<Journal>,
+    /// 保存していない変更のあるファイル（ゴミ箱に入れない。窓全体が更新する）。
+    dirty_paths: Vec<PathBuf>,
+    /// 操作の結果を `TERACLAW_STAT` で出す（`TERACLAW_EDITOR_LOG=1`）。
+    ops_log: bool,
+    /// ファイル操作の実行中（続けての操作を受けない）。
+    ops_busy: bool,
 }
 
 impl EventEmitter<FilesEvent> for FilesPanel {}
@@ -155,7 +223,72 @@ impl FilesPanel {
             context_target: None,
             git: Git::default(),
             git_log,
+            edit: None,
+            undo_stack: Vec::new(),
+            trash: Arc::new(teraclaw_mac::SystemTrash),
+            journal: None,
+            dirty_paths: Vec::new(),
+            ops_log: false,
+            ops_busy: false,
         }
+    }
+
+    /// ファイル操作の設定（S4c）: ゴミ箱、記録の場所、記録を出すか。記録が無ければ（設定フォルダが
+    /// 分からない）ファイル操作は断る。前回の途中で止まった操作があれば知らせ、取り消しの対象から外す。
+    pub fn configure_ops(
+        &mut self,
+        trash: Arc<dyn Trash>,
+        journal: Option<Journal>,
+        log: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.trash = trash;
+        self.journal = journal.clone();
+        self.ops_log = log;
+        let Some(journal) = journal else { return };
+        let task = cx.background_executor().spawn(async move {
+            let unresolved = journal.unresolved()?;
+            for u in &unresolved {
+                journal.abandon(&u.id)?;
+            }
+            Ok::<_, std::io::Error>(unresolved)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(list) if list.is_empty() => {}
+                Ok(list) => {
+                    this.ops_stat(&format!("fileop_unresolved count={}", list.len()));
+                    let u = &list[0];
+                    let what = u.kind.map(|k| k.label()).unwrap_or("file operation");
+                    let place = u
+                        .to
+                        .as_ref()
+                        .or(u.from.as_ref())
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    cx.emit(FilesEvent::Notice(format!(
+                        "{} file operation{} did not finish last time ({}{} “{}”). Check the files; it cannot be undone.",
+                        list.len(),
+                        if list.len() == 1 { "" } else { "s" },
+                        if u.during_undo { "undo of " } else { "" },
+                        what,
+                        place
+                    )));
+                }
+                Err(e) => {
+                    this.ops_stat(&format!("fileop_unresolved error={e}"));
+                    cx.emit(FilesEvent::Notice(format!(
+                        "Could not read the record of file operations: {e}"
+                    )));
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn set_dirty_paths(&mut self, paths: Vec<PathBuf>) {
+        self.dirty_paths = paths;
     }
 
     fn opts(&self) -> ListOptions {
@@ -179,6 +312,20 @@ impl FilesPanel {
     /// 選んでいるフォルダのタブのルート（エディタの相対パスの基準）。
     pub fn active_root(&self) -> Option<PathBuf> {
         self.active_view().map(|v| v.root.clone())
+    }
+
+    /// 開いているフォルダのタブのルート（選んでいるものを先に。⌘P の走査の範囲）。
+    pub fn roots_active_first(&self) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Some(r) = self.active_root() {
+            roots.push(r);
+        }
+        for f in &self.folders {
+            if !roots.contains(&f.root) && f.loaded && f.error.is_none() {
+                roots.push(f.root.clone());
+            }
+        }
+        roots
     }
 
     /// `path` を含むフォルダのタブのルート（最も深いもの）。
@@ -581,10 +728,16 @@ impl FilesPanel {
         window.focus(&self.focus, cx);
         cx.notify();
         NativeMenu::new()
+            .menu("New File", Box::new(NewFile))
+            .menu("New Folder", Box::new(NewFolder))
+            .separator()
             .menu(REVEAL_LABEL, Box::new(RevealInFinder))
             .separator()
             .menu("Copy Path", Box::new(CopyPath))
             .menu("Copy Relative Path", Box::new(CopyRelativePath))
+            .separator()
+            .menu("Rename", Box::new(RenameItem))
+            .menu("Move to Trash", Box::new(TrashItem))
             .show(at, window, cx);
     }
 
@@ -627,6 +780,727 @@ impl FilesPanel {
 
     fn on_open_folder(&mut self, _: &OpenFolder, _: &mut Window, cx: &mut Context<Self>) {
         self.prompt_open_folder(cx);
+    }
+
+    // ---- ファイル操作（S4c） ----
+
+    fn ops_stat(&self, line: &str) {
+        if self.ops_log {
+            stat(line);
+        }
+    }
+
+    /// 新しい項目を作るフォルダ: 選んでいる行がフォルダならその中、ファイルならその親、無ければルート。
+    fn new_item_dir(&self) -> Option<(PathBuf, PathBuf)> {
+        let v = self.active_view()?;
+        let root = v.root.clone();
+        let target = self.context_target.clone().or_else(|| v.tree.cursor_path());
+        let dir = match target {
+            Some(p) if p == root => root.clone(),
+            Some(p) => match v.tree.index_of(&p).map(|i| v.tree.rows[i].entry.is_dir()) {
+                Some(true) => p,
+                _ => p
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| root.clone()),
+            },
+            None => root.clone(),
+        };
+        let dir = if dir.starts_with(&root) {
+            dir
+        } else {
+            root.clone()
+        };
+        Some((root, dir))
+    }
+
+    /// 新しいファイル・フォルダの名前の入力欄を出す（Enter で作る、Esc でやめる）。
+    pub fn start_new(&mut self, is_dir: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((root, dir)) = self.new_item_dir() else {
+            cx.emit(FilesEvent::Notice("Open a folder first.".into()));
+            return;
+        };
+        self.context_target = None;
+        // 入れる先のフォルダを開いておく（新しい行をその下に出す）
+        if dir != root
+            && let Some(v) = self.view_mut(&root)
+            && let Some(ix) = v.tree.index_of(&dir)
+            && !v.tree.rows[ix].expanded
+            && let Some(d) = v.tree.toggle(ix)
+        {
+            self.load_children(root.clone(), d, cx);
+        }
+        let placeholder = if is_dir { "Folder name" } else { "File name" };
+        self.begin_edit(
+            EditKind::New { dir, is_dir },
+            root,
+            String::new(),
+            placeholder,
+            window,
+            cx,
+        );
+    }
+
+    /// 選んでいる項目の名前の入力欄を出す（F2・右クリックの Rename）。
+    pub fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.target() else { return };
+        self.context_target = None;
+        let Some(root) = self.active_root() else {
+            return;
+        };
+        if path == root {
+            cx.emit(FilesEvent::Notice(
+                "The folder of a tab cannot be renamed here.".into(),
+            ));
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.begin_edit(EditKind::Rename { path }, root, name, "Name", window, cx);
+    }
+
+    fn begin_edit(
+        &mut self,
+        kind: EditKind,
+        root: PathBuf,
+        value: String,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stem = value.rfind('.').filter(|&i| i > 0).unwrap_or(value.len());
+        let input = cx.new(|cx| {
+            let mut st = InputState::new(window, cx).placeholder(placeholder);
+            if !value.is_empty() {
+                st.set_value(value.clone(), window, cx);
+                // Finder・Zed と同じく、拡張子の前までを選ぶ
+                st.set_selected_range(0..stem, cx);
+            }
+            st
+        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { .. } => this.commit_edit(window, cx),
+                // 外を押したら確定する（Zed と同じ）。空ならやめる
+                InputEvent::Blur => this.commit_edit(window, cx),
+                _ => {}
+            },
+        );
+        input.update(cx, |st, cx| st.focus(window, cx));
+        self.edit = Some(InlineEdit {
+            kind,
+            root,
+            input,
+            committing: false,
+            _subs: vec![sub],
+        });
+        cx.notify();
+    }
+
+    /// 入力欄をやめる（Esc）。
+    pub fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.as_ref().is_some_and(|e| !e.committing) {
+            self.edit = None;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// 入力欄を確定する: 計画 → 実行 → 記録をバックグラウンドで行う。失敗したら入力欄を残して理由を出す。
+    pub fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.edit.as_mut() else {
+            return;
+        };
+        if edit.committing {
+            return;
+        }
+        let name = edit.input.read(cx).value().to_string();
+        let req = match &edit.kind {
+            EditKind::New { dir, is_dir } => {
+                if name.trim().is_empty() {
+                    self.edit = None;
+                    window.focus(&self.focus, cx);
+                    cx.notify();
+                    return;
+                }
+                if *is_dir {
+                    Request::NewFolder {
+                        dir: dir.clone(),
+                        name,
+                    }
+                } else {
+                    Request::NewFile {
+                        dir: dir.clone(),
+                        name,
+                    }
+                }
+            }
+            EditKind::Rename { path } => {
+                let unchanged = path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy() == name);
+                if unchanged || name.trim().is_empty() {
+                    self.edit = None;
+                    window.focus(&self.focus, cx);
+                    cx.notify();
+                    return;
+                }
+                Request::Rename {
+                    path: path.clone(),
+                    new_name: name,
+                }
+            }
+        };
+        edit.committing = true;
+        let root = edit.root.clone();
+        self.run_request(req, root, true, window, cx);
+    }
+
+    /// ゴミ箱に入れる（⌘⌫・右クリック）。`confirm` が偽なら確認を出さない（試験用）。
+    pub fn request_trash(&mut self, confirm: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.target() else { return };
+        self.context_target = None;
+        let Some(root) = self.active_root() else {
+            return;
+        };
+        if path == root {
+            cx.emit(FilesEvent::Notice(
+                "The folder of a tab cannot be moved to the Trash here. Close the tab instead."
+                    .into(),
+            ));
+            return;
+        }
+        if let Some(d) = self.dirty_paths.iter().find(|d| d.starts_with(&path)) {
+            let name = d
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.ops_stat("fileop kind=trash result=refused reason=unsaved");
+            cx.emit(FilesEvent::Notice(format!(
+                "“{name}” has unsaved changes. Save or close it before moving it to the Trash."
+            )));
+            return;
+        }
+        // 計画（中身の数を数える）を裏で作ってから、確認を出す
+        let req = Request::Trash { path };
+        let task = cx
+            .background_executor()
+            .spawn(async move { ops::plan(&req) });
+        cx.spawn_in(window, async move |this, cx| {
+            let planned = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let plan = match planned {
+                    Ok(p) => p,
+                    Err(e) => {
+                        this.ops_stat(&format!("fileop kind=trash result=error reason={e:?}"));
+                        cx.emit(FilesEvent::Notice(e.to_string()));
+                        return;
+                    }
+                };
+                let name = plan
+                    .to
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let detail = match plan.contents {
+                    Some(0) => "The empty folder will be moved to the Trash.".to_owned(),
+                    Some(n) if n >= ops::CONTENTS_LIMIT => {
+                        format!("The folder and the {n}+ items in it will be moved to the Trash.")
+                    }
+                    Some(n) => format!(
+                        "The folder and the {n} item{} in it will be moved to the Trash.",
+                        if n == 1 { "" } else { "s" }
+                    ),
+                    None => "The file will be moved to the Trash.".to_owned(),
+                } + " You can undo this with ⌘Z in Files.";
+                let title = format!("Move “{name}” to the Trash?");
+                this.ops_stat(&format!(
+                    "fileop_preview kind=trash contents={:?} confirm={confirm}",
+                    plan.contents
+                ));
+                if !confirm {
+                    this.execute_plan(plan, root, false, window, cx);
+                    return;
+                }
+                let answer = window.prompt(
+                    PromptLevel::Warning,
+                    &title,
+                    Some(detail.as_str()),
+                    &[
+                        PromptButton::ok("Move to Trash"),
+                        PromptButton::cancel("Cancel"),
+                    ],
+                    cx,
+                );
+                cx.spawn_in(window, async move |this, cx| {
+                    if matches!(answer.await, Ok(0)) {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.execute_plan(plan, root, false, window, cx)
+                        });
+                    }
+                })
+                .detach();
+            });
+        })
+        .detach();
+    }
+
+    /// ドラッグで移す（確認は出さない。⌘Z で戻せる）。
+    pub fn move_item(
+        &mut self,
+        path: PathBuf,
+        into: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_for(&into) else {
+            return;
+        };
+        if path == into || path.parent() == Some(into.as_path()) {
+            return;
+        }
+        self.run_request(Request::Move { path, into }, root, false, window, cx);
+    }
+
+    /// 計画と実行をバックグラウンドで行う。
+    fn run_request(
+        &mut self,
+        req: Request,
+        root: PathBuf,
+        from_edit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ops_busy {
+            return;
+        }
+        let task = cx
+            .background_executor()
+            .spawn(async move { ops::plan(&req) });
+        cx.spawn_in(window, async move |this, cx| {
+            let planned = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match planned {
+                Ok(plan) => this.execute_plan(plan, root, from_edit, window, cx),
+                Err(e) => this.op_failed(None, e, from_edit, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn op_failed(
+        &mut self,
+        kind: Option<OpKind>,
+        e: OpError,
+        from_edit: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.ops_stat(&format!(
+            "fileop kind={} result=error reason={e:?}",
+            kind.map_or("plan", OpKind::label)
+        ));
+        if from_edit && let Some(edit) = self.edit.as_mut() {
+            // 入力欄を残して、直せるようにする
+            edit.committing = false;
+        }
+        cx.emit(FilesEvent::Notice(e.to_string()));
+        cx.notify();
+    }
+
+    fn execute_plan(
+        &mut self,
+        plan: ops::Plan,
+        root: PathBuf,
+        from_edit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = plan.kind;
+        // 記録の場所が無ければ何もしない（予定を先に記録できない操作はしない）
+        let Some(journal) = self.journal.clone() else {
+            self.op_failed(
+                Some(kind),
+                OpError::Journal("the settings folder is not available".into()),
+                from_edit,
+                cx,
+            );
+            return;
+        };
+        self.ops_busy = true;
+        let trash = self.trash.clone();
+        let started = Instant::now();
+        let task = cx.background_executor().spawn(async move {
+            let p = ops::perform(&plan, trash.as_ref(), &journal)?;
+            let warn = p.record_error.map(|e| {
+                format!("Done, but it could not be recorded, so it cannot be undone: {e}")
+            });
+            Ok::<_, OpError>((p.done, warn))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.ops_busy = false;
+                match result {
+                    Ok((done, warn)) => {
+                        this.ops_stat(&format!(
+                            "fileop kind={} result=ok recorded={} ms={:.1} to={}",
+                            kind.label(),
+                            warn.is_none(),
+                            started.elapsed().as_secs_f64() * 1000.0,
+                            done.to.display()
+                        ));
+                        if from_edit {
+                            this.edit = None;
+                            window.focus(&this.focus, cx);
+                        }
+                        this.after_done(&done, &root, warn, cx);
+                    }
+                    Err(e) => this.op_failed(Some(kind), e, from_edit, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 実行の後: 取り消しに積み（完了を記録できたときだけ）、木を読み直し、窓全体へ知らせる。
+    fn after_done(
+        &mut self,
+        done: &Done,
+        root: &Path,
+        warn: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if warn.is_none() {
+            self.undo_stack.push(done.clone());
+            if self.undo_stack.len() > 100 {
+                self.undo_stack.remove(0);
+            }
+        }
+        let name = |p: &Path| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let (select, notice) = match done.kind {
+            OpKind::NewFile | OpKind::NewFolder => (
+                Some(done.to.clone()),
+                format!("Created “{}”", name(&done.to)),
+            ),
+            OpKind::Rename => (
+                Some(done.to.clone()),
+                format!("Renamed to “{}”. Press ⌘Z to undo.", name(&done.to)),
+            ),
+            OpKind::Move => (
+                Some(done.to.clone()),
+                format!(
+                    "Moved “{}” to “{}”. Press ⌘Z to undo.",
+                    name(&done.to),
+                    done.to.parent().map(name).unwrap_or_default()
+                ),
+            ),
+            OpKind::Trash => (
+                done.from
+                    .as_ref()
+                    .and_then(|f| f.parent().map(Path::to_path_buf)),
+                format!(
+                    "Moved “{}” to the Trash. Press ⌘Z to undo.",
+                    done.from.as_deref().map(name).unwrap_or_default()
+                ),
+            ),
+        };
+        self.reload_after_op(root, select, cx);
+        match done.kind {
+            OpKind::NewFile => cx.emit(FilesEvent::OpenFile {
+                path: done.to.clone(),
+                root: root.to_path_buf(),
+                preview: false,
+            }),
+            OpKind::Rename | OpKind::Move => {
+                if let Some(from) = &done.from {
+                    cx.emit(FilesEvent::PathsMoved {
+                        from: from.clone(),
+                        to: done.to.clone(),
+                    });
+                }
+            }
+            OpKind::Trash => {
+                if let Some(from) = &done.from {
+                    cx.emit(FilesEvent::PathsRemoved(from.clone()));
+                }
+            }
+            OpKind::NewFolder => {}
+        }
+        cx.emit(FilesEvent::Notice(warn.unwrap_or(notice)));
+        cx.emit(FilesEvent::StateChanged);
+        cx.notify();
+    }
+
+    /// ⌘Z: 直前のファイル操作を取り消す（実行の後に変わっていたら戻さずに理由を出す）。
+    pub fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ops_busy {
+            return;
+        }
+        let Some(done) = self.undo_stack.pop() else {
+            cx.emit(FilesEvent::Notice(
+                "There is no file operation to undo.".into(),
+            ));
+            return;
+        };
+        let root = self
+            .root_for(&done.to)
+            .or_else(|| done.from.as_ref().and_then(|f| self.root_for(f)))
+            .or_else(|| self.active_root());
+        let Some(journal) = self.journal.clone() else {
+            self.undo_stack.push(done);
+            cx.emit(FilesEvent::Notice(
+                OpError::Journal("the settings folder is not available".into()).to_string(),
+            ));
+            return;
+        };
+        self.ops_busy = true;
+        let d = done.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { ops::undo(&d, &journal) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.ops_busy = false;
+                match result {
+                    Ok(undone) => {
+                        this.ops_stat(&format!(
+                            "fileop_undo kind={} result=ok recorded={} restored={:?}",
+                            done.kind.label(),
+                            undone.record_error.is_none(),
+                            undone.restored
+                        ));
+                        if let Some(root) = &root {
+                            this.reload_after_op(root, undone.restored.clone(), cx);
+                        }
+                        match &undone.restored {
+                            Some(r) => cx.emit(FilesEvent::PathsMoved {
+                                from: undone.removed.clone(),
+                                to: r.clone(),
+                            }),
+                            None => cx.emit(FilesEvent::PathsRemoved(undone.removed.clone())),
+                        }
+                        let what = match done.kind {
+                            OpKind::NewFile => "New File",
+                            OpKind::NewFolder => "New Folder",
+                            OpKind::Rename => "Rename",
+                            OpKind::Move => "Move",
+                            OpKind::Trash => "Move to Trash",
+                        };
+                        cx.emit(FilesEvent::Notice(match &undone.record_error {
+                            None => format!("Undid {what}"),
+                            Some(e) => format!("Undid {what}, but it could not be recorded: {e}"),
+                        }));
+                        cx.emit(FilesEvent::StateChanged);
+                    }
+                    Err(e) => {
+                        this.ops_stat(&format!(
+                            "fileop_undo kind={} result=error reason={e:?}",
+                            done.kind.label()
+                        ));
+                        // 取り消しの予定を記録できなかった（何も変えていない）: もう一度試せる
+                        if matches!(e, OpError::Journal(_)) {
+                            this.undo_stack.push(done.clone());
+                        }
+                        cx.emit(FilesEvent::Notice(e.to_string()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 操作の後に木を読み直す（展開していたフォルダと、`select` の親を開いて選ぶ）。
+    fn reload_after_op(&mut self, root: &Path, select: Option<PathBuf>, cx: &mut Context<Self>) {
+        let Some(v) = self.view_mut(root) else {
+            return;
+        };
+        let mut expanded = v.tree.expanded_dirs();
+        if let Some(sel) = &select {
+            let mut cur = sel.parent();
+            while let Some(p) = cur {
+                if !p.starts_with(root) || p == root {
+                    break;
+                }
+                if !expanded.iter().any(|e| e == p) {
+                    expanded.push(p.to_path_buf());
+                }
+                cur = p.parent();
+            }
+        }
+        // 消えたフォルダは展開の一覧から外す（読み込みの失敗を避ける）
+        expanded.retain(|d| d.is_dir());
+        expanded.sort_by_key(|d| d.components().count());
+        let root = root.to_path_buf();
+        self.load_folder(root, expanded, select, true, cx);
+    }
+
+    /// 試験用の操作の列（`TERACLAW_UI_FILES_OPS`）の 1 つを行う。入力欄を使うもの（新規・名前の変更）は、
+    /// 入力欄を開いて値を入れ、Return と同じ確定を行う。
+    pub fn run_scripted_op(&mut self, op: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.active_root() else {
+            stat("fileop_script result=no_folder");
+            return;
+        };
+        let abs = |rel: &str| root.join(rel.trim());
+        let select = |this: &mut Self, p: &Path| {
+            this.context_target = Some(p.to_path_buf());
+        };
+        if op == "undo" {
+            self.undo_last(window, cx);
+            return;
+        }
+        let Some((verb, arg)) = op.split_once(':') else {
+            stat(&format!("fileop_script result=bad_op op={op:?}"));
+            return;
+        };
+        match verb {
+            "new_file" | "new_folder" => {
+                let p = abs(arg);
+                let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else {
+                    return;
+                };
+                let name = name.to_string_lossy().into_owned();
+                select(self, dir);
+                // 選んだ行がフォルダとして木に無い（ルート等）ときは、そのフォルダを直接使う
+                let is_dir = verb == "new_folder";
+                let dir = dir.to_path_buf();
+                self.begin_edit(
+                    EditKind::New { dir, is_dir },
+                    root.clone(),
+                    String::new(),
+                    "Name",
+                    window,
+                    cx,
+                );
+                self.context_target = None;
+                self.set_edit_value_and_commit(name, window, cx);
+            }
+            "rename" => {
+                let Some((path, name)) = arg.split_once('=') else {
+                    return;
+                };
+                select(self, &abs(path));
+                self.start_rename(window, cx);
+                self.set_edit_value_and_commit(name.to_owned(), window, cx);
+            }
+            "move" => {
+                let Some((path, into)) = arg.split_once('>') else {
+                    return;
+                };
+                let into = if into.trim().is_empty() || into.trim() == "." {
+                    root.clone()
+                } else {
+                    abs(into)
+                };
+                self.move_item(abs(path), into, window, cx);
+            }
+            "trash" => {
+                select(self, &abs(arg));
+                self.request_trash(false, window, cx);
+            }
+            // 入力欄を開くだけ（撮影用）
+            "rename_open" => {
+                select(self, &abs(arg));
+                self.start_rename(window, cx);
+            }
+            _ => stat(&format!("fileop_script result=bad_op op={op:?}")),
+        }
+    }
+
+    fn set_edit_value_and_commit(
+        &mut self,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(edit) = &self.edit {
+            edit.input
+                .update(cx, |st, cx| st.set_value(value, window, cx));
+        }
+        self.commit_edit(window, cx);
+    }
+
+    fn on_new_file(&mut self, _: &NewFile, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_new(false, window, cx);
+    }
+
+    fn on_new_folder(&mut self, _: &NewFolder, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_new(true, window, cx);
+    }
+
+    fn on_rename(&mut self, _: &RenameItem, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_rename(window, cx);
+    }
+
+    fn on_trash(&mut self, _: &TrashItem, window: &mut Window, cx: &mut Context<Self>) {
+        self.request_trash(true, window, cx);
+    }
+
+    fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        self.undo_last(window, cx);
+    }
+
+    fn on_cancel_edit(&mut self, _: &CancelEdit, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_edit(window, cx);
+    }
+
+    /// 新しい項目の入力欄の行を出す位置（表示の行の番号、字下げの段）。
+    fn new_row_slot(&self) -> Option<(usize, usize)> {
+        let edit = self.edit.as_ref()?;
+        let EditKind::New { dir, .. } = &edit.kind else {
+            return None;
+        };
+        let v = self.active_view()?;
+        if *dir == v.root {
+            return Some((0, 0));
+        }
+        let ix = v.tree.index_of(dir)?;
+        Some((ix + 1, v.tree.rows[ix].depth + 1))
+    }
+
+    /// 入力欄の行（新しい項目）。
+    fn render_new_row(&self, depth: usize, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme().clone();
+        let Some(edit) = &self.edit else {
+            return div().h(px(TREE_ROW_H)).into_any_element();
+        };
+        let is_dir = matches!(edit.kind, EditKind::New { is_dir: true, .. });
+        h_flex()
+            .id("tree-new-row")
+            .h(px(TREE_ROW_H))
+            .w_full()
+            .pl(px(6.0 + INDENT * depth as f32 + 12.0))
+            .pr_2()
+            .gap_1()
+            .items_center()
+            .bg(t.list_active)
+            .child(
+                svg()
+                    .path(if is_dir {
+                        "icons/folder.svg"
+                    } else {
+                        "icons/file.svg"
+                    })
+                    .size(px(13.))
+                    .flex_none()
+                    .text_color(t.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&edit.input).xsmall().bordered(true)),
+            )
+            .into_any_element()
     }
 
     // ---- Git（S4b） ----
@@ -1034,8 +1908,31 @@ impl FilesPanel {
         } else {
             t.foreground
         };
+        let renaming = self
+            .edit
+            .as_ref()
+            .filter(|ed| matches!(&ed.kind, EditKind::Rename { path } if *path == e.path))
+            .map(|ed| ed.input.clone());
+        // 落とした先のフォルダ（フォルダの行はその中、ファイルの行はその親。S4c）
+        let drop_dir = if e.is_dir() {
+            Some(e.path.clone())
+        } else {
+            e.path.parent().map(Path::to_path_buf)
+        };
+        let drag = DraggedItem {
+            path: e.path.clone(),
+            name: e.name.clone().into(),
+        };
         h_flex()
             .id(("tree-row", ix))
+            .on_drag(drag, |d, _, _, cx| cx.new(|_| DragGhost(d.name.clone())))
+            .drag_over::<DraggedItem>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+            .when_some(drop_dir, |d, dir| {
+                d.on_drop(cx.listener(move |this, item: &DraggedItem, window, cx| {
+                    cx.stop_propagation();
+                    this.move_item(item.path.clone(), dir.clone(), window, cx);
+                }))
+            })
             .h(px(TREE_ROW_H))
             .w_full()
             .pl(px(6.0 + INDENT * row.depth as f32))
@@ -1087,14 +1984,22 @@ impl FilesPanel {
                         fg.opacity(0.75)
                     }),
             )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(fg)
-                    .when(matches!(e.kind, EntryKind::Symlink { .. }), |d| d.italic())
-                    .child(e.name.clone()),
-            )
+            .map(|d| match renaming {
+                Some(input) => d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&input).xsmall().bordered(true)),
+                ),
+                None => d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(fg)
+                        .when(matches!(e.kind, EntryKind::Symlink { .. }), |d| d.italic())
+                        .child(e.name.clone()),
+                ),
+            })
             .when(row.loading, |d| {
                 d.child(
                     div()
@@ -1134,22 +2039,44 @@ impl FilesPanel {
         if !v.loaded {
             return placeholder("Loading…", "", cx).into_any_element();
         }
-        if v.tree.is_empty() {
+        let slot = self.new_row_slot();
+        if v.tree.is_empty() && slot.is_none() {
             return placeholder("Empty folder", "", cx).into_any_element();
         }
-        uniform_list(
-            "file-tree",
-            v.tree.len(),
-            cx.processor(|this, range: std::ops::Range<usize>, window, cx| {
-                range
-                    .map(|ix| this.render_row(ix, window, cx))
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&v.scroll)
-        .flex_1()
-        .min_h_0()
-        .into_any_element()
+        let root = v.root.clone();
+        let count = v.tree.len() + usize::from(slot.is_some());
+        div()
+            .id("file-tree-area")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            // 行の無い所に落としたら、フォルダのタブのルートへ移す（S4c）
+            .drag_over::<DraggedItem>(|style, _, _, cx| {
+                style.bg(cx.theme().drop_target.opacity(0.4))
+            })
+            .on_drop(cx.listener(move |this, item: &DraggedItem, window, cx| {
+                this.move_item(item.path.clone(), root.clone(), window, cx);
+            }))
+            .child(
+                uniform_list(
+                    "file-tree",
+                    count,
+                    cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                        range
+                            .map(|d| match slot {
+                                Some((at, depth)) if d == at => this.render_new_row(depth, cx),
+                                Some((at, _)) if d > at => this.render_row(d - 1, window, cx),
+                                _ => this.render_row(d, window, cx),
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&v.scroll)
+                .flex_1()
+                .min_h_0(),
+            )
+            .into_any_element()
     }
 }
 
@@ -1223,6 +2150,12 @@ impl Render for FilesPanel {
             .on_action(cx.listener(Self::on_copy_relative))
             .on_action(cx.listener(Self::on_toggle_hidden))
             .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_new_file))
+            .on_action(cx.listener(Self::on_new_folder))
+            .on_action(cx.listener(Self::on_rename))
+            .on_action(cx.listener(Self::on_trash))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_cancel_edit))
             .child(self.render_mode_bar(cx));
         match self.mode {
             Mode::Git => root

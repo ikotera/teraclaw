@@ -8,6 +8,10 @@
 //! - 外部の変更は、保存の時・タブを選んだ時・窓が前面に戻った時と、ファイルの監視（S4b。窓全体が
 //!   持つ）の知らせで調べる。変更が無ければ静かに読み直し、編集中なら帯で知らせるだけで勝手に捨てない
 //! - 差分のタブ（S4b。`diff_view.rs`）も同じタブの帯に並べる
+//! - S4c: 字体・行間（設定ファイル）、自動保存（既定はフォーカスが外れたら。判定はコアの
+//!   `teraclaw_editor::autosave`、記録は続けての自動保存を 1 件にまとめる）、Markdown のソース ⇄
+//!   プレビュー（⌘⇧V。プレビューは Kit の `TextView`、位置を保って切り替える）、木のファイル操作で
+//!   動いたファイルのタブのパスの書き換え
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -15,18 +19,21 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position, Rope, RopeExt as _};
+use gpui_kit::component::text::{CaretAffinity, TextView, TextViewState};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use teraclaw_core::ui_state::{SavedEditor, SavedEditorTab};
 use teraclaw_editor::{
-    Baseline, Conflict, DiskCheck, History, Language, OpenLimits, ReadOnlyReason, RecordKind,
-    SaveError, SaveMode, SaveRequest, TextFormat, language_for,
+    AutosaveMode, AutosaveTrigger, Baseline, Conflict, DiskCheck, History, Language, OpenLimits,
+    ReadOnlyReason, RecordKind, SaveError, SaveMode, SaveRequest, TabFacts, TextFormat,
+    language_for,
 };
 
 use super::chrome::{TAB_H, TEXT, TEXT_SMALL};
 use super::diff_view::{DiffView, DiffViewEvent};
+use super::editor_theme::EditorStyle;
 
 /// D から窓全体への知らせ。
 #[derive(Clone, Debug)]
@@ -93,7 +100,23 @@ struct EditorTab {
     busy: bool,
     /// 差分のタブ（S4b）。あれば本文は差分で、エディタの状態は持たない。
     diff: Option<Entity<DiffView>>,
+    /// Markdown のプレビュー（S4c。⌘⇧V で作る）。
+    md: Option<MdPreview>,
+    /// 「編集が止まって N ミリ秒後」の自動保存の待ち（編集のたびに置き換える）。
+    autosave_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
+}
+
+/// Markdown のプレビュー（Kit の `TextView`。読み取り専用）。
+struct MdPreview {
+    state: Entity<TextViewState>,
+    showing: bool,
+    /// 位置を合わせる途中（解析が終わるのを待っている）。
+    revealing: Option<Task<()>>,
+    /// プレビューを開いたときのソースのカーソル（戻るときに、動かす理由が無ければこのまま）。
+    cursor: usize,
+    /// プレビューを開いている間に、利用者がスクロール・クリックしたか。
+    interacted: bool,
 }
 
 impl EditorTab {
@@ -143,6 +166,12 @@ pub struct EditorPanel {
     pending_resolve: Option<(u64, Resolve)>,
     /// 差分のタブの結果を標準エラーに出す（`TERACLAW_GIT_LOG=1`）。
     git_log: bool,
+    /// 字体・行間（S4c）。
+    style: EditorStyle,
+    /// 自動保存の方式（S4c）。
+    autosave: AutosaveMode,
+    /// 字体の結果（行の高さ）を 1 回だけ記録したか。
+    style_logged: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -176,11 +205,18 @@ impl EditorPanel {
                 if let Some(d) = this.active_diff() {
                     d.update(cx, |d, cx| d.reload(cx));
                 }
-            } else if let Some(state) = this.active_state()
-                && state.read(cx).focus_handle(cx).is_focused(window)
-            {
-                this.refocus = true;
-                window.focus(&this.focus, cx);
+            } else {
+                // 窓が裏に回った: 自動保存（S4c）
+                let uids: Vec<u64> = this.tabs.iter().map(|t| t.uid).collect();
+                for uid in uids {
+                    this.autosave(uid, AutosaveTrigger::WindowDeactivated, cx);
+                }
+                if let Some(state) = this.active_state()
+                    && state.read(cx).focus_handle(cx).is_focused(window)
+                {
+                    this.refocus = true;
+                    window.focus(&this.focus, cx);
+                }
             }
         })];
         Self {
@@ -196,12 +232,21 @@ impl EditorPanel {
             initial_edit,
             pending_resolve: None,
             git_log: false,
+            style: EditorStyle::default(),
+            autosave: AutosaveMode::default(),
+            style_logged: false,
             _subs: subs,
         }
     }
 
     pub fn set_git_log(&mut self, on: bool) {
         self.git_log = on;
+    }
+
+    /// 字体・行間と自動保存の方式（設定ファイル。S4c）。
+    pub fn configure(&mut self, style: EditorStyle, autosave: AutosaveMode) {
+        self.style = style;
+        self.autosave = autosave;
     }
 
     fn active_tab(&self) -> Option<&EditorTab> {
@@ -327,6 +372,8 @@ impl EditorPanel {
             banner: None,
             busy: false,
             diff: None,
+            md: None,
+            autosave_task: None,
             _subs: Vec::new(),
         };
         // 仮のタブは、変更の無い今の仮のタブと置き換える（Zed と同じ）
@@ -418,6 +465,8 @@ impl EditorPanel {
             banner: None,
             busy: false,
             diff: Some(view.clone()),
+            md: None,
+            autosave_task: None,
             _subs: vec![sub],
         };
         let at = self
@@ -578,6 +627,11 @@ impl EditorPanel {
         });
         // カーソルの移動を G に出すため（窓は描き直すときに全体を描くので、知らせるだけ）
         let sub_observe = cx.observe(&state, |_, _, cx| cx.notify());
+        // エディタからフォーカスが外れたら自動保存（S4c）
+        let focus_handle = state.read(cx).focus_handle(cx);
+        let sub_blur = cx.on_focus_out(&focus_handle, window, move |this, _, _, cx| {
+            this.autosave(uid, AutosaveTrigger::FocusLost, cx);
+        });
         let Some(tab) = self.tab_mut(uid) else { return };
         tab.state = Some(state.clone());
         tab.format = opened.format;
@@ -585,13 +639,34 @@ impl EditorPanel {
         tab.saved = saved;
         tab.read_only = opened.read_only;
         tab.lines = lines;
-        tab._subs = vec![sub_change, sub_observe];
+        tab._subs = vec![sub_change, sub_observe, sub_blur];
         if log {
             stat(&format!(
                 "editor_open result=ok lines={lines} bytes={bytes} read_ms={read_ms:.1} create_ms={create_ms:.1} line_ending={} read_only={}",
                 opened.format.line_ending.label(),
                 tab.read_only.is_some()
             ));
+            if !self.style_logged {
+                self.style_logged = true;
+                let st = state.clone();
+                let style = self.style.clone();
+                // 行の高さは描いた後に決まるので、少し待ってから読む
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let _ = this.update(cx, |_, cx| {
+                        stat(&format!(
+                            "editor_style font_family={:?} font_size={:?} line_height={:?} line_height_px={:?}",
+                            style.font_family.as_ref().map(|f| f.to_string()),
+                            style.font_size,
+                            style.line_height,
+                            st.read(cx).line_height().map(f32::from)
+                        ));
+                    });
+                })
+                .detach();
+            }
             window.on_next_frame(move |_, _| {
                 stat(&format!(
                     "editor_first_frame lines={lines} since_open_ms={:.1}",
@@ -649,6 +724,16 @@ impl EditorPanel {
             tab.preview = false;
             changed = true;
         }
+        // 「編集が止まって N ミリ秒後」の自動保存（S4c）: 編集のたびに待ちを置き直す
+        if let AutosaveMode::AfterDelay(delay) = self.autosave {
+            tab.autosave_task = dirty.then(|| {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ =
+                        this.update(cx, |this, cx| this.autosave(uid, AutosaveTrigger::Idle, cx));
+                })
+            });
+        }
         if changed {
             cx.emit(EditorEvent::TabsChanged);
             cx.notify();
@@ -662,9 +747,14 @@ impl EditorPanel {
             return;
         }
         let changed = self.active != Some(i);
+        let previous = self.active_tab().map(|t| t.uid);
         self.active = Some(i);
         let uid = self.tabs[i].uid;
         if changed {
+            // 別のタブを選んだ: 前のタブはフォーカスを失ったのと同じ（自動保存。S4c）
+            if let Some(prev) = previous {
+                self.autosave(prev, AutosaveTrigger::FocusLost, cx);
+            }
             // タブを選んだら外部の変更を調べる（差分のタブは作り直す。監視の外の変更も拾う）
             self.check_external(uid, window, cx);
             if let Some(d) = self.tabs[i].diff.clone() {
@@ -699,9 +789,9 @@ impl EditorPanel {
             let Ok(choice) = answer.await else { return };
             match choice {
                 0 => {
-                    let Ok(task) =
-                        this.update(cx, |this, cx| this.save(uid, SaveMode::CheckConflict, cx))
-                    else {
+                    let Ok(task) = this.update(cx, |this, cx| {
+                        this.save(uid, SaveMode::CheckConflict, RecordKind::Save, cx)
+                    }) else {
                         return;
                     };
                     if task.await {
@@ -756,7 +846,8 @@ impl EditorPanel {
     /// 選んでいるタブを保存する（⌘S）。
     pub fn save_active(&mut self, cx: &mut Context<Self>) {
         if let Some(uid) = self.active_tab().map(|t| t.uid) {
-            self.save(uid, SaveMode::CheckConflict, cx).detach();
+            self.save(uid, SaveMode::CheckConflict, RecordKind::Save, cx)
+                .detach();
         }
     }
 
@@ -769,7 +860,7 @@ impl EditorPanel {
             .map(|t| t.uid)
             .collect::<Vec<_>>()
             .into_iter()
-            .map(|uid| self.save(uid, SaveMode::CheckConflict, cx))
+            .map(|uid| self.save(uid, SaveMode::CheckConflict, RecordKind::Save, cx))
             .collect();
         cx.spawn(async move |_, _| {
             let mut ok = true;
@@ -780,8 +871,15 @@ impl EditorPanel {
         })
     }
 
-    /// タブを保存する。成功したら `true`（衝突・失敗は帯に出す）。
-    fn save(&mut self, uid: u64, mode: SaveMode, cx: &mut Context<Self>) -> Task<bool> {
+    /// タブを保存する。成功したら `true`（衝突・失敗は帯に出す）。`kind` は記録の種類
+    /// （⌘S は `Save`、上書きは `Overwrite` に替える、自動保存は `AutoSave`）。
+    fn save(
+        &mut self,
+        uid: u64,
+        mode: SaveMode,
+        kind: RecordKind,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
         let Some(history) = self.history.clone() else {
             cx.emit(EditorEvent::Notice(
                 "Cannot save: there is no settings folder for the save history.".into(),
@@ -811,9 +909,10 @@ impl EditorPanel {
         let path = tab.path.clone();
         tab.busy = true;
         let kind = match mode {
-            SaveMode::CheckConflict => RecordKind::Save,
+            SaveMode::CheckConflict => kind,
             SaveMode::Overwrite => RecordKind::Overwrite,
         };
+        let auto = kind == RecordKind::AutoSave;
         let task = cx.background_executor().spawn(async move {
             teraclaw_editor::save(
                 SaveRequest {
@@ -828,7 +927,7 @@ impl EditorPanel {
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            this.update(cx, |this, cx| this.finish_save(uid, rope, result, cx))
+            this.update(cx, |this, cx| this.finish_save(uid, rope, auto, result, cx))
                 .unwrap_or(false)
         })
     }
@@ -837,6 +936,7 @@ impl EditorPanel {
         &mut self,
         uid: u64,
         rope: Rope,
+        auto: bool,
         result: Result<teraclaw_editor::Saved, SaveError>,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -858,23 +958,25 @@ impl EditorPanel {
                 tab.banner = None;
                 if log {
                     stat(&format!(
-                        "editor_save result=ok bytes={} record={}",
+                        "editor_save result=ok bytes={} record={} auto={auto} merged={}",
                         tab.baseline.as_ref().map_or(0, |b| b.size),
-                        saved.record.is_some()
+                        saved.record.is_some(),
+                        saved.merged
                     ));
                 }
-                cx.emit(EditorEvent::Notice(
-                    saved
-                        .record_warning
-                        .unwrap_or_else(|| format!("Saved “{name}”")),
-                ));
+                // 自動保存は黙って行う（Zed と同じ）。記録の失敗だけは知らせる
+                match (saved.record_warning, auto) {
+                    (Some(w), _) => cx.emit(EditorEvent::Notice(w)),
+                    (None, false) => cx.emit(EditorEvent::Notice(format!("Saved “{name}”"))),
+                    (None, true) => {}
+                }
                 cx.emit(EditorEvent::TabsChanged);
                 true
             }
             Err(SaveError::Conflict(c)) => {
                 if log {
                     stat(&format!(
-                        "editor_save result=conflict deleted={}",
+                        "editor_save result=conflict deleted={} auto={auto}",
                         c == Conflict::Deleted
                     ));
                 }
@@ -909,7 +1011,8 @@ impl EditorPanel {
         match (banner, choice) {
             (Some(Banner::SaveConflict { .. }), Resolve::Overwrite) => {
                 tab.banner = None;
-                self.save(uid, SaveMode::Overwrite, cx).detach();
+                self.save(uid, SaveMode::Overwrite, RecordKind::Overwrite, cx)
+                    .detach();
             }
             (Some(Banner::RevertConflict), Resolve::Overwrite) => {
                 tab.banner = None;
@@ -1001,6 +1104,11 @@ impl EditorPanel {
         tab.read_only = read_only;
         tab.dirty = false;
         tab.banner = None;
+        // プレビューを出していれば、読み直した内容に入れ替える
+        if let Some(md) = &tab.md {
+            let text = tab.saved.to_string();
+            md.state.update(cx, |s, cx| s.set_text(&text, cx));
+        }
         cx.emit(EditorEvent::TabsChanged);
         cx.notify();
     }
@@ -1096,6 +1204,315 @@ impl EditorPanel {
     pub fn check_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(uid) = self.active_tab().map(|t| t.uid) {
             self.check_external(uid, window, cx);
+        }
+    }
+
+    // ---- 自動保存（S4c） ----
+
+    /// 自動保存してよければ保存する（判定はコアの `teraclaw_editor::autosave::decide`）。
+    pub fn autosave(&mut self, uid: u64, trigger: AutosaveTrigger, cx: &mut Context<Self>) {
+        let mode = self.autosave;
+        let log = self.log;
+        let Some(tab) = self.tab(uid) else { return };
+        let facts = TabFacts {
+            dirty: tab.dirty,
+            loaded: tab.loaded(),
+            read_only: tab.read_only.is_some(),
+            banner: tab.banner.is_some(),
+            busy: tab.busy,
+            diff_tab: tab.diff.is_some(),
+            load_error: tab.load_error.is_some(),
+        };
+        match teraclaw_editor::autosave::decide(mode, trigger, facts) {
+            Ok(()) => {
+                if log {
+                    stat(&format!(
+                        "autosave trigger={trigger:?} mode={} result=save",
+                        mode.label()
+                    ));
+                }
+                self.save(uid, SaveMode::CheckConflict, RecordKind::AutoSave, cx)
+                    .detach();
+            }
+            Err(skip) => {
+                // 変更の無いタブ・関係の無いきっかけは数が多いので記録しない
+                if log
+                    && !matches!(
+                        skip,
+                        teraclaw_editor::AutosaveSkip::NotDirty
+                            | teraclaw_editor::AutosaveSkip::NotThisTrigger
+                            | teraclaw_editor::AutosaveSkip::NotAFileTab
+                    )
+                {
+                    stat(&format!(
+                        "autosave trigger={trigger:?} mode={} result=skip reason={}",
+                        mode.label(),
+                        skip.label()
+                    ));
+                }
+            }
+        }
+    }
+
+    /// 窓が裏に回ったときの自動保存を行う（試験用の `TERACLAW_UI_EDITOR_DEACTIVATE_AFTER`）。
+    pub fn autosave_window_deactivated(&mut self, cx: &mut Context<Self>) {
+        let uids: Vec<u64> = self.tabs.iter().map(|t| t.uid).collect();
+        for uid in uids {
+            self.autosave(uid, AutosaveTrigger::WindowDeactivated, cx);
+        }
+    }
+
+    /// 選んでいるタブのエディタにフォーカスを置き、少し後にパネルへ移す（ほかの区画を押したのと同じ。
+    /// 試験用の `TERACLAW_UI_EDITOR_BLUR_AFTER`）。
+    ///
+    /// GPUI は裏の窓ではフォーカスの出来事を送らない（gpui-pre 0.3.16 の `window.rs` の
+    /// `WindowFocusEvent` は、窓が前面でないとき前後のフォーカスの経路を空にする）。そのため裏の窓では、
+    /// `on_focus_out` の購読が呼ぶのと同じ [`Self::autosave`]（`FocusLost`）を直接呼ぶ。
+    pub fn focus_then_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.active_state() else {
+            return;
+        };
+        if !window.is_window_active() {
+            if let Some(uid) = self.active_tab().map(|t| t.uid) {
+                if self.log {
+                    stat("autosave_blur simulated=true reason=window_inactive");
+                }
+                self.autosave(uid, AutosaveTrigger::FocusLost, cx);
+            }
+            return;
+        }
+        state.update(cx, |s, cx| s.focus(window, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let focus = this.focus.clone();
+                window.focus(&focus, cx);
+                if !window.is_window_active() {
+                    this.refocus = false;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 選んでいるタブのカーソルの位置に文字を入れる（試験用。Kit の `insert` で、合成のキーではない）。
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = self.active_state() {
+            state.update(cx, |s, cx| s.insert(text.to_owned(), window, cx));
+            if !window.is_window_active() {
+                self.refocus = true;
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
+    // ---- 木のファイル操作との連動（S4c） ----
+
+    /// 保存していない変更のあるファイル（木でゴミ箱に入れる前の確かめ）。
+    pub fn dirty_paths(&self) -> Vec<PathBuf> {
+        self.tabs
+            .iter()
+            .filter(|t| t.dirty && t.diff.is_none())
+            .map(|t| t.path.clone())
+            .collect()
+    }
+
+    /// 木でファイル・フォルダが動いた（名前の変更・移動・その取り消し）: 開いているタブのパスを
+    /// 書き換える（中身・編集・基準はそのまま）。
+    pub fn on_paths_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for t in &mut self.tabs {
+            if t.diff.is_some() {
+                continue;
+            }
+            if let Some(p) = teraclaw_files::ops::rebase(&t.path, from, to) {
+                t.path = p;
+                changed = true;
+            }
+        }
+        if changed {
+            cx.emit(EditorEvent::TabsChanged);
+            cx.notify();
+        }
+    }
+
+    /// 木でファイル・フォルダが消えた（ゴミ箱・新規の取り消し）: そのパスのタブの外の変更を調べる
+    /// （編集していなければ「消えた」の帯、編集中なら内容を残して帯で知らせる）。
+    pub fn on_paths_removed(
+        &mut self,
+        removed: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let uids: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|t| t.diff.is_none() && t.path.starts_with(removed))
+            .map(|t| t.uid)
+            .collect();
+        for uid in uids {
+            self.check_external(uid, window, cx);
+        }
+    }
+
+    // ---- Markdown のソース ⇄ プレビュー（S4c。R-030） ----
+
+    /// ⌘⇧V: 選んでいるタブが Markdown なら、ソースとプレビューを切り替える（位置を保つ）。
+    pub fn toggle_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let log = self.log;
+        let Some(tab) = self.active_tab() else { return };
+        let uid = tab.uid;
+        if tab.diff.is_some() || !teraclaw_editor::markdown::is_markdown(&tab.path) {
+            cx.emit(EditorEvent::Notice(
+                "Markdown preview is available for .md files.".into(),
+            ));
+            return;
+        }
+        let Some(editor) = tab.state.clone() else {
+            return;
+        };
+        let showing = tab.md.as_ref().is_some_and(|m| m.showing);
+        if showing {
+            self.show_source(uid, editor, window, cx);
+        } else {
+            let text = editor.read(cx).text().to_string();
+            let cursor = editor.read(cx).cursor();
+            let started = Instant::now();
+            let Some(tab) = self.tab_mut(uid) else { return };
+            let state = match &tab.md {
+                Some(m) => {
+                    let st = m.state.clone();
+                    // 内容が変わっていれば入れ替える（解析は Kit が裏のスレッドで行う）
+                    st.update(cx, |s, cx| {
+                        if s.rendered_text().source() != text {
+                            s.set_text(&text, cx);
+                        }
+                    });
+                    st
+                }
+                // hit_testable: プレビューの上端の位置からソースの位置を引く（ソースへ戻るとき）
+                None => cx.new(|cx| {
+                    TextViewState::markdown(&text, cx)
+                        .scrollable(true)
+                        .hit_testable(true)
+                }),
+            };
+            tab.md = Some(MdPreview {
+                state: state.clone(),
+                showing: true,
+                revealing: None,
+                cursor,
+                interacted: false,
+            });
+            window.focus(&self.focus, cx);
+            if log {
+                stat(&format!(
+                    "md_toggle to=preview bytes={} cursor={cursor}",
+                    text.len()
+                ));
+            }
+            // 解析が終わるのを待って、カーソルの位置をプレビューで見せる
+            let task = cx.spawn_in(window, async move |this, cx| {
+                for _ in 0..120 {
+                    let ready = this
+                        .update(cx, |_, cx| state.read(cx).rendered_text().source() == text)
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                }
+                let _ = this.update(cx, |_, cx| {
+                    let rendered = state.read(cx).rendered_text();
+                    let target = teraclaw_editor::markdown::reveal_candidates(&text, cursor, 40)
+                        .into_iter()
+                        .find_map(|r| rendered.range_for_source(r));
+                    let ok = target.as_ref().is_some_and(|t| {
+                        state.update(cx, |s, cx| s.reveal_range(t.start..t.start, cx).is_ok())
+                    });
+                    if log {
+                        stat(&format!(
+                            "md_reveal parsed_ms={:.1} source_cursor={cursor} rendered={:?} ok={ok}",
+                            started.elapsed().as_secs_f64() * 1000.0,
+                            target
+                        ));
+                    }
+                });
+            });
+            if let Some(m) = self.tab_mut(uid).and_then(|t| t.md.as_mut()) {
+                m.revealing = Some(task);
+            }
+        }
+        cx.notify();
+    }
+
+    /// プレビューからソースへ。利用者がプレビューを動かし、元のカーソルが見えなくなっていれば、
+    /// プレビューの上端に見えている段落の元の位置へカーソルを置く。それ以外は元のカーソルのまま
+    /// （`teraclaw_editor::markdown::cursor_after_preview`。開いたときの位置合わせが済んでいなくても、
+    /// 先頭へ飛ばさない）。
+    fn show_source(
+        &mut self,
+        uid: u64,
+        editor: Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let log = self.log;
+        let Some(tab) = self.tab_mut(uid) else { return };
+        let Some(md) = tab.md.as_mut() else { return };
+        md.showing = false;
+        md.revealing = None;
+        let (original, interacted) = (md.cursor, md.interacted);
+        let preview = md.state.read(cx);
+        let bounds = preview.bounds();
+        let cursor_visible = preview
+            .bounds_for_source_offset(original, CaretAffinity::Downstream)
+            .is_some_and(|b| b.top() >= bounds.top() && b.bottom() <= bounds.bottom());
+        // 上端から下へ 6 px ずつ探す（段落の間の空きや余白では何も当たらないため）。最長 240 px
+        let top_hit = (0..40).find_map(|i| {
+            let probe = point(
+                bounds.origin.x + px(24.),
+                bounds.origin.y + px(8. + 6. * i as f32),
+            );
+            preview.source_offset_for_point(probe).map(|h| h.offset())
+        });
+        let target = teraclaw_editor::markdown::cursor_after_preview(
+            original,
+            interacted,
+            cursor_visible,
+            top_hit,
+        );
+        if let Some(offset) = target {
+            editor.update(cx, |s, cx| {
+                let pos = s.text().offset_to_position(offset);
+                s.set_cursor_position(pos, window, cx);
+            });
+        }
+        if log {
+            let after = editor.read(cx).cursor();
+            stat(&format!(
+                "md_toggle to=source interacted={interacted} cursor_visible={cursor_visible} top_hit={top_hit:?} cursor_before={original} cursor_after={after}"
+            ));
+        }
+        if window.is_window_active() {
+            editor.update(cx, |s, cx| s.focus(window, cx));
+        } else {
+            self.refocus = true;
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    fn mark_md_interacted(&mut self, uid: u64) {
+        if let Some(m) = self.tab_mut(uid).and_then(|t| t.md.as_mut())
+            && m.showing
+        {
+            m.interacted = true;
         }
     }
 
@@ -1344,6 +1761,26 @@ impl EditorPanel {
             .text_size(px(TEXT_SMALL))
             .text_color(t.muted_foreground)
             .child(div().flex_1().min_w_0().truncate().child(shown))
+            .when(
+                tab.diff.is_none() && teraclaw_editor::markdown::is_markdown(&tab.path),
+                |d| {
+                    let showing = tab.md.as_ref().is_some_and(|m| m.showing);
+                    d.child(
+                        div()
+                            .id(("md-toggle", tab.uid))
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .when(showing, |d| d.bg(t.muted).text_color(t.foreground))
+                            .hover(|s| s.bg(t.list_hover))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.toggle_markdown(window, cx)
+                            }))
+                            .child(if showing { "Source" } else { "Preview" }),
+                    )
+                },
+            )
             .when_some(tab.read_only.as_ref(), |d, r| {
                 d.child(
                     div()
@@ -1482,6 +1919,11 @@ impl Render for EditorPanel {
             .id("editor-panel")
             .key_context("EditorPanel")
             .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|this, _: &super::ToggleMarkdownPreview, window, cx| {
+                    this.toggle_markdown(window, cx)
+                }),
+            )
             .size_full()
             .bg(t.background)
             .child(self.render_tab_bar(cx));
@@ -1495,43 +1937,69 @@ impl Render for EditorPanel {
         if let Some(b) = self.render_banner(tab, cx) {
             root = root.child(b);
         }
-        let body: AnyElement = match (&tab.state, &tab.load_error) {
-            (_, Some(err)) => v_flex()
-                .flex_1()
-                .min_h_0()
-                .items_center()
-                .justify_center()
-                .gap_1()
-                .px_4()
-                .text_color(t.muted_foreground)
-                .child(div().text_size(px(TEXT)).child("Cannot open this file"))
-                .child(
+        let body: AnyElement =
+            match (&tab.state, &tab.load_error) {
+                (_, Some(err)) => v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .px_4()
+                    .text_color(t.muted_foreground)
+                    .child(div().text_size(px(TEXT)).child("Cannot open this file"))
+                    .child(
+                        div()
+                            .text_size(px(TEXT_SMALL))
+                            .opacity(0.9)
+                            .text_center()
+                            .child(err.clone()),
+                    )
+                    .into_any_element(),
+                (Some(_), None) if tab.md.as_ref().is_some_and(|m| m.showing) => {
+                    let md = tab.md.as_ref().map(|m| m.state.clone());
+                    let uid = tab.uid;
                     div()
-                        .text_size(px(TEXT_SMALL))
-                        .opacity(0.9)
-                        .text_center()
-                        .child(err.clone()),
-                )
-                .into_any_element(),
-            (Some(state), None) => div()
-                .flex_1()
-                .min_h_0()
-                .child(
-                    Editor::new(state)
-                        .h_full()
-                        .bordered(false)
-                        .readonly(tab.read_only.is_some()),
-                )
-                .into_any_element(),
-            (None, None) => v_flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .text_color(t.muted_foreground)
-                .text_size(px(TEXT_SMALL))
-                .child("Opening…")
-                .into_any_element(),
-        };
+                        .id("md-preview")
+                        .flex_1()
+                        .min_h_0()
+                        .px_4()
+                        .py_2()
+                        // 利用者がプレビューを動かした・押した（ソースへ戻るときの位置の決め方に使う）
+                        .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, _| {
+                            this.mark_md_interacted(uid)
+                        }))
+                        .capture_any_mouse_down(cx.listener(
+                            move |this, _: &MouseDownEvent, _, _| this.mark_md_interacted(uid),
+                        ))
+                        .when_some(md, |d, st| d.child(TextView::new(&st).size_full()))
+                        .into_any_element()
+                }
+                (Some(state), None) => {
+                    let style = &self.style;
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            Editor::new(state)
+                                .h_full()
+                                .bordered(false)
+                                .readonly(tab.read_only.is_some())
+                                .when_some(style.font_family.clone(), |e, f| e.font_family(f))
+                                .when_some(style.font_size, |e, s| e.text_size(px(s)))
+                                .when_some(style.line_height, |e, l| e.line_height(relative(l))),
+                        )
+                        .into_any_element()
+                }
+                (None, None) => v_flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .text_color(t.muted_foreground)
+                    .text_size(px(TEXT_SMALL))
+                    .child("Opening…")
+                    .into_any_element(),
+            };
         root.child(body)
     }
 }

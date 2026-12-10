@@ -8,6 +8,8 @@ pub mod chat;
 pub mod chrome;
 pub mod diff_view;
 pub mod editor;
+pub mod editor_theme;
+pub mod file_finder;
 pub mod files;
 mod gateway_auth;
 pub mod sessions;
@@ -76,6 +78,18 @@ actions!(
         TreeExpand,
         TreeCollapse,
         TreeOpen,
+        // S4c: ⌘P、Markdown のプレビュー、木でのファイル操作
+        FindFile,
+        ToggleMarkdownPreview,
+        NewFile,
+        NewFolder,
+        RenameItem,
+        TrashItem,
+        CancelEdit,
+        FinderNext,
+        FinderPrev,
+        FinderOpen,
+        FinderClose,
     ]
 );
 
@@ -141,6 +155,20 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-alt-r", RevealInFinder, Some("FileTree")),
         // S4b: 差分のタブでは ⌘Z が直前の「Revert Hunk」を戻す
         KeyBinding::new("cmd-z", Undo, Some("DiffView")),
+        // S4c: ⌘P（ファイルを名前で開く）、⌘⇧V（Markdown のソース ⇄ プレビュー。VS Code と同じ）
+        KeyBinding::new("cmd-p", FindFile, None),
+        KeyBinding::new("cmd-shift-v", ToggleMarkdownPreview, Some("EditorPanel")),
+        KeyBinding::new("up", FinderPrev, Some("FileFinder")),
+        KeyBinding::new("down", FinderNext, Some("FileFinder")),
+        KeyBinding::new("enter", FinderOpen, Some("FileFinder")),
+        KeyBinding::new("escape", FinderClose, Some("FileFinder")),
+        // S4c: 木でのファイル操作（Zed のプロジェクトパネルと同じキー）。⌘Z は直前の操作を戻す
+        KeyBinding::new("cmd-n", NewFile, Some("FileTree")),
+        KeyBinding::new("cmd-alt-n", NewFolder, Some("FileTree")),
+        KeyBinding::new("f2", RenameItem, Some("FileTree")),
+        KeyBinding::new("cmd-backspace", TrashItem, Some("FileTree")),
+        KeyBinding::new("cmd-z", Undo, Some("FileTree")),
+        KeyBinding::new("escape", CancelEdit, Some("FileTree")),
     ]);
 }
 
@@ -163,6 +191,7 @@ fn set_menus(cx: &mut App) {
             items: vec![
                 MenuItem::action("New Chat", NewChat),
                 MenuItem::action("Open Folder…", OpenFolder),
+                MenuItem::action("Go to File…", FindFile),
                 MenuItem::separator(),
                 MenuItem::action("Save", Save),
                 MenuItem::action("Revert Last Save…", RevertLastSave),
@@ -182,6 +211,7 @@ fn set_menus(cx: &mut App) {
                 MenuItem::action("Refresh", Refresh),
                 MenuItem::action("Search", FocusSearch),
                 MenuItem::action("Toggle Hidden and Ignored Files", ToggleHiddenFiles),
+                MenuItem::action("Toggle Markdown Preview", ToggleMarkdownPreview),
                 MenuItem::separator(),
                 MenuItem::action("Sort by Updated", SortUpdated),
                 MenuItem::action("Sort by Project", SortProject),
@@ -318,6 +348,15 @@ pub fn run(started: Instant) {
     let auth = (!settings.demo).then(GatewayAuth::from_env);
     let sources = source(&settings);
     let stores = Stores::load(dir.clone(), sources.demo.as_ref(), &settings);
+    // エディタのテーマ（S4c）: 小さな JSON を窓を開く前に読む（ui-state と同じ扱い）
+    let theme_pair = dir
+        .as_deref()
+        .map_or_else(teraclaw_editor::ThemePair::default, |d| {
+            teraclaw_editor::theme::resolve_pair(
+                &stores.editor.theme_files(d),
+                &stores.editor.theme,
+            )
+        });
     let chat_backend = sources.chat;
     let chat_unavailable = sources.chat_unavailable;
     let source = sources.fetch;
@@ -326,6 +365,8 @@ pub fn run(started: Instant) {
         .with_assets(crate::assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            let mut theme_warnings = editor_theme::install(&theme_pair, cx);
+            theme_warnings.extend(theme_pair.warnings.iter().cloned());
             bind_keys(cx);
             set_menus(cx);
             cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
@@ -360,6 +401,12 @@ pub fn run(started: Instant) {
                     Some(Appearance::Dark) => Theme::change(ThemeMode::Dark, Some(window), cx),
                     None => Theme::sync_system_appearance(Some(window), cx),
                 }
+                if settings2.files.log {
+                    eprintln!(
+                        "TERACLAW_STAT editor_theme when=start {}",
+                        editor_theme::describe(cx)
+                    );
+                }
                 let ws = cx.new(|cx| {
                     Workspace::new(
                         settings2,
@@ -368,6 +415,7 @@ pub fn run(started: Instant) {
                         worker,
                         (chat_backend, chat_unavailable),
                         started,
+                        theme_warnings,
                         window,
                         cx,
                     )

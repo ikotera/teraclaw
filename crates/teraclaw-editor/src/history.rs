@@ -42,6 +42,9 @@ pub enum RecordKind {
     Revert,
     /// 差分のタブの「Revert Hunk」（塊だけを HEAD に戻した。S4b）。
     RevertHunk,
+    /// 自動保存（S4c）。続けての自動保存は 1 件の記録にまとめる（保存の前の内容は最初の 1 回の
+    /// 前のまま、保存した内容だけを更新する。[`History::amend`]）。
+    AutoSave,
 }
 
 /// 記録の 1 件（1 回の保存）。
@@ -59,6 +62,16 @@ pub struct Record {
     /// 保存した内容の大きさ・ハッシュ（取り消しの前の衝突の判定に使う）。
     pub after_size: u64,
     pub after_hash: String,
+    /// 続けての自動保存でまとめたとき、最後に更新した時刻（UNIX ミリ秒）。S4b までの記録には無い。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_ms: Option<u64>,
+}
+
+impl Record {
+    /// 最後に書いた時刻（まとめた自動保存なら最後の 1 回）。
+    pub fn last_write_ms(&self) -> u64 {
+        self.updated_ms.unwrap_or(self.time_ms)
+    }
 }
 
 /// 保存の前に書いた本文（まだ索引に載っていない）。
@@ -80,7 +93,7 @@ pub struct History {
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -175,6 +188,7 @@ impl History {
             before_hash: staged.before_hash,
             after_size: after.len() as u64,
             after_hash: crate::document::hash_hex(after),
+            updated_ms: None,
         };
         let mut line = serde_json::to_string(&record).map_err(io::Error::other)?;
         line.push('\n');
@@ -187,6 +201,29 @@ impl History {
         file.sync_all()?;
         self.prune()?;
         Ok(record)
+    }
+
+    /// 記録 `id` の「保存した内容」を `after` に書き換える（続けての自動保存をまとめる。S4c）。
+    /// 保存の前の内容（本文）は変えない。索引は一時ファイル → rename で書き直す。
+    pub fn amend(&self, id: &str, after: &[u8]) -> io::Result<Record> {
+        let mut records = self.records()?;
+        let Some(r) = records.iter_mut().find(|r| r.id == id) else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no save record {id}"),
+            ));
+        };
+        r.after_size = after.len() as u64;
+        r.after_hash = crate::document::hash_hex(after);
+        r.updated_ms = Some(now_ms().max(r.time_ms));
+        let updated = r.clone();
+        let mut text = String::new();
+        for r in &records {
+            text.push_str(&serde_json::to_string(r).map_err(io::Error::other)?);
+            text.push('\n');
+        }
+        write_atomic(&self.index_path(), text.as_bytes())?;
+        Ok(updated)
     }
 
     /// 全件（古い順）。壊れた行（書き込みの途中で落ちた等）は飛ばす。

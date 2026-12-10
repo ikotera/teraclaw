@@ -74,6 +74,25 @@
 //!   （確認の帯の「Revert Hunk」を押したのと同じ）
 //! - `TERACLAW_UI_DIFF_UNDO_AFTER=秒` : その秒数の後に、差分のタブで ⌘Z と同じ取り消しを行う
 //!
+//! エディタの使い心地（S4c。合成イベントを使わずに確かめるため）:
+//! - 設定ファイル `設定フォルダ/settings.json` の `editor`（テーマ・字体・行間・自動保存。
+//!   `teraclaw_editor::config`）。試験は `TERACLAW_CONFIG_DIR` で一時フォルダを指す
+//! - `TERACLAW_UI_APPEARANCE_SWITCH=light|dark`・`_AFTER=秒` : その秒数の後に外観を切り替える
+//!   （OS の外観が変わったときに呼ばれる `Theme::change` と同じ関数を呼ぶ。OS の設定は変えない）
+//! - `TERACLAW_UI_EDITOR_BLUR_AFTER=秒,秒,…` : その秒数ごとに、エディタにフォーカスを置いてから外す
+//!   （ほかの区画を押したのと同じ。自動保存の「フォーカスが外れたら」の確認）
+//! - `TERACLAW_UI_EDITOR_DEACTIVATE_AFTER=秒,秒,…` : その秒数ごとに、窓が裏に回ったときの自動保存を行う
+//! - `TERACLAW_UI_EDITOR_TYPE=文`・`_TYPE_AFTER=秒`（`|` で区切ると、`_TYPE_EVERY` 秒ごとに順に入れる）:
+//!   選んだタブのカーソルの位置に文字を入れる（Kit の `insert`。合成のキーではない）
+//! - `TERACLAW_UI_MD_TOGGLE_AFTER=秒,秒,…` : その秒数ごとに ⌘⇧V（ソース ⇄ プレビュー）を行う
+//! - `TERACLAW_UI_FILES_OPS=操作;操作;…`・`_OPS_AFTER=秒`・`_OPS_EVERY=秒` : 木のファイル操作を順に行う。
+//!   操作は `new_file:フォルダ/名前`・`new_folder:フォルダ/名前`・`rename:パス=新しい名前`・
+//!   `move:パス>移す先のフォルダ`・`trash:パス`・`undo`・`rename_open:パス`（入力欄を開くだけ）
+//!   （パスは選んだフォルダのタブからの相対。
+//!   名前の入力は行の中の入力欄に値を入れて Return と同じ確定を行う。ゴミ箱の確認は自動で承ける）
+//! - `TERACLAW_TRASH_DIR=フォルダ` : ゴミ箱の代わりにこのフォルダへ移す（試験で利用者のゴミ箱を使わない）
+//! - `TERACLAW_UI_FINDER_QUERY=文字`・`_AFTER=秒`・`_OPEN=N` : ⌘P を開いて文字を入れ、N 番目を開く
+//!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
@@ -154,6 +173,22 @@ pub struct FilesSettings {
     pub diff_revert: Option<usize>,
     pub diff_revert_after: f64,
     pub diff_undo_after: Option<f64>,
+    // S4c
+    pub appearance_switch: Option<Appearance>,
+    pub appearance_switch_after: f64,
+    pub blur_after: Vec<f64>,
+    pub deactivate_after: Vec<f64>,
+    pub type_text: Vec<String>,
+    pub type_after: f64,
+    pub type_every: f64,
+    pub md_toggle_after: Vec<f64>,
+    pub ops: Vec<String>,
+    pub ops_after: f64,
+    pub ops_every: f64,
+    pub trash_dir: Option<String>,
+    pub finder_query: Option<String>,
+    pub finder_after: f64,
+    pub finder_open: Option<usize>,
 }
 
 impl FilesSettings {
@@ -205,6 +240,36 @@ impl FilesSettings {
             diff_revert: parse("TERACLAW_UI_DIFF_REVERT"),
             diff_revert_after: parse("TERACLAW_UI_DIFF_REVERT_AFTER").unwrap_or(3.0),
             diff_undo_after: parse("TERACLAW_UI_DIFF_UNDO_AFTER"),
+            appearance_switch: match var("TERACLAW_UI_APPEARANCE_SWITCH").as_deref() {
+                Some("light") => Some(Appearance::Light),
+                Some("dark") => Some(Appearance::Dark),
+                _ => None,
+            },
+            appearance_switch_after: parse("TERACLAW_UI_APPEARANCE_SWITCH_AFTER").unwrap_or(3.0),
+            blur_after: secs_list("TERACLAW_UI_EDITOR_BLUR_AFTER"),
+            deactivate_after: secs_list("TERACLAW_UI_EDITOR_DEACTIVATE_AFTER"),
+            type_text: std::env::var("TERACLAW_UI_EDITOR_TYPE")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(|v| v.split('|').map(|p| p.replace("\\n", "\n")).collect())
+                .unwrap_or_default(),
+            type_after: parse("TERACLAW_UI_EDITOR_TYPE_AFTER").unwrap_or(2.0),
+            type_every: parse("TERACLAW_UI_EDITOR_TYPE_EVERY").unwrap_or(1.0),
+            md_toggle_after: secs_list("TERACLAW_UI_MD_TOGGLE_AFTER"),
+            ops: var("TERACLAW_UI_FILES_OPS")
+                .map(|v| {
+                    v.split(';')
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            ops_after: parse("TERACLAW_UI_FILES_OPS_AFTER").unwrap_or(2.0),
+            ops_every: parse("TERACLAW_UI_FILES_OPS_EVERY").unwrap_or(1.0),
+            trash_dir: var("TERACLAW_TRASH_DIR"),
+            finder_query: std::env::var("TERACLAW_UI_FINDER_QUERY").ok(),
+            finder_after: parse("TERACLAW_UI_FINDER_AFTER").unwrap_or(2.0),
+            finder_open: parse("TERACLAW_UI_FINDER_OPEN"),
         }
     }
 }
@@ -264,6 +329,13 @@ impl ChatSettings {
             log_frames: flag("TERACLAW_LOG_FRAMES"),
         }
     }
+}
+
+/// `1,2.5,4` → [1.0, 2.5, 4.0]（読めない項目は飛ばす）。
+fn secs_list(key: &str) -> Vec<f64> {
+    var(key)
+        .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+        .unwrap_or_default()
 }
 
 fn var(key: &str) -> Option<String> {

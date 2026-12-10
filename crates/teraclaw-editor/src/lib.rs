@@ -5,15 +5,25 @@
 //! - [`history`] — 保存の記録（設定フォルダの `history/`。1 ファイル 20 版・合計 200 MB）
 //! - [`language`] — 拡張子 → 色分けの言語
 //! - [`hunks`] — 差分の塊と、塊ごとの取り消し・その取り消し（S4b）
+//! - [`theme`] — Zed のテーマの JSON（LightMATLAB / DarkMATLAB）を Kit の構文の色の形に整える（S4c）
+//! - [`config`] — 設定ファイル（`settings.json` の `editor`: テーマ・字体・行間・自動保存。S4c）
+//! - [`autosave`] — 自動保存してよいかの判定（S4c）
+//! - [`markdown`] — Markdown のソースとプレビューの位置の対応の補助（S4c）
 //!
 //! 設計は docs/steps/S4a-notes.md。
 
+pub mod autosave;
+pub mod config;
 pub mod document;
 pub mod history;
 pub mod hunks;
 pub mod language;
+pub mod markdown;
 pub mod save;
+pub mod theme;
 
+pub use autosave::{AutosaveMode, Skip as AutosaveSkip, TabFacts, Trigger as AutosaveTrigger};
+pub use config::EditorConfig;
 pub use document::{
     Baseline, DiskCheck, LineEnding, OpenError, OpenLimits, Opened, ReadOnlyReason, TextFormat,
     check_disk, decode, open,
@@ -22,6 +32,7 @@ pub use history::{History, Record, RecordKind};
 pub use hunks::{DiffLimits, DiffOutcome, FileDiff, Hunk, HunkError, LineKind};
 pub use language::{Language, language_for};
 pub use save::{Conflict, Reverted, SaveError, SaveMode, SaveRequest, Saved, revert_last, save};
+pub use theme::{ThemeChoice, ThemeDef, ThemePair};
 
 /// 単体テスト用の一時フォルダ（Drop で消す）。利用者の ~/.config/teraclaw は使わない。
 #[cfg(test)]

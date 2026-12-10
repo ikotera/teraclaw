@@ -12,6 +12,11 @@
 //! 5. 取り消し: [`revert_last`] が記録から保存の前の内容を戻す（戻す前にも衝突を調べ、戻すのも
 //!    保存として記録する）。
 //!
+//! 自動保存（S4c）: 記録の種類が [`RecordKind::AutoSave`] で、同じファイルの最新の記録も自動保存、
+//! ディスクがその自動保存で書いた内容のまま、最後の書き込みから [`MERGE_IDLE`] 以内・最初の書き込み
+//! から [`MERGE_SPAN`] 以内なら、新しい記録を作らずにその記録の「保存した内容」だけを更新する
+//! （保存の前の内容は最初の自動保存の前のまま。Revert Last Save で、続けての自動保存の前に戻る）。
+//!
 //! 守れないこと（docs/steps/S4a-notes.md）: rename で書き換えるので、ハードリンクは切れ、
 //! 拡張属性・ACL・所有者は引き継がない（権限の mode だけ引き継ぐ）。
 
@@ -22,7 +27,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::document::{Baseline, is_locked, read_disk};
-use crate::history::{History, Record, RecordKind};
+use crate::history::{History, Record, RecordKind, now_ms};
+
+/// 続けての自動保存を 1 件の記録にまとめる間隔（最後の書き込みからの時間）。
+pub const MERGE_IDLE_MS: u64 = 5 * 60 * 1000;
+/// 1 件にまとめる長さの上限（最初の書き込みからの時間。長い編集でも 30 分ごとに戻れる点を残す）。
+pub const MERGE_SPAN_MS: u64 = 30 * 60 * 1000;
+/// [`MERGE_IDLE_MS`] の別名（文書用）。
+pub const MERGE_IDLE: std::time::Duration = std::time::Duration::from_millis(MERGE_IDLE_MS);
+/// [`MERGE_SPAN_MS`] の別名（文書用）。
+pub const MERGE_SPAN: std::time::Duration = std::time::Duration::from_millis(MERGE_SPAN_MS);
 
 /// 保存の方法。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +127,8 @@ pub struct Saved {
     /// 記録（索引）を書けなかったときの知らせ（保存そのものは済んでいる）。
     pub record_warning: Option<String>,
     pub record: Option<Record>,
+    /// 続けての自動保存として、前の記録にまとめた（新しい記録を作っていない）。
+    pub merged: bool,
 }
 
 /// 保存の依頼。
@@ -149,6 +165,29 @@ pub fn resolve_target(path: &Path) -> io::Result<PathBuf> {
 
 /// 保存する（バックグラウンドのスレッドで呼ぶ）。
 pub fn save(req: SaveRequest<'_>, history: &History) -> Result<Saved, SaveError> {
+    save_at(req, history, now_ms())
+}
+
+/// 自動保存をまとめてよい記録（同じファイルの最新の記録が自動保存で、ディスクがその内容のまま、
+/// 時間の範囲内）。
+fn mergeable_autosave(
+    history: &History,
+    target: &Path,
+    disk: &Baseline,
+    now: u64,
+) -> Option<Record> {
+    let r = history.latest_for(target).ok()??;
+    let fresh = now.saturating_sub(r.last_write_ms()) <= MERGE_IDLE_MS
+        && now.saturating_sub(r.time_ms) <= MERGE_SPAN_MS;
+    (r.kind == RecordKind::AutoSave
+        && r.after_hash == disk.hash
+        && r.after_size == disk.size
+        && fresh)
+        .then_some(r)
+}
+
+/// [`save`] の本体（試験で時刻を渡す）。
+fn save_at(req: SaveRequest<'_>, history: &History, now: u64) -> Result<Saved, SaveError> {
     // 1. 計画
     let target = resolve_target(req.path).map_err(|e| SaveError::Io {
         stage: "resolving the link",
@@ -199,6 +238,32 @@ pub fn save(req: SaveRequest<'_>, history: &History) -> Result<Saved, SaveError>
             return Err(SaveError::ReadOnly(target));
         }
     }
+    // 3a. 続けての自動保存: 記録を作らず、前の自動保存の記録を更新する
+    let merge = match (&disk, req.kind) {
+        (Some((b, _)), RecordKind::AutoSave) => mergeable_autosave(history, &target, b, now),
+        _ => None,
+    };
+    if let Some(rec) = merge {
+        write_replace(&target, req.bytes, meta.as_ref())?;
+        let modified = fs::metadata(&target).ok().and_then(|m| m.modified().ok());
+        let baseline = Baseline::of(req.bytes, modified);
+        let (record, record_warning) = match history.amend(&rec.id, req.bytes) {
+            Ok(r) => (Some(r), None),
+            Err(e) => (
+                None,
+                Some(format!(
+                    "Saved, but the save history could not be updated: {e}"
+                )),
+            ),
+        };
+        return Ok(Saved {
+            target,
+            baseline,
+            record_warning,
+            record,
+            merged: true,
+        });
+    }
     // 3. 記録（保存の前の内容）
     let staged = history
         .stage(disk.as_ref().map(|(_, bytes)| bytes.as_slice()))
@@ -224,6 +289,7 @@ pub fn save(req: SaveRequest<'_>, history: &History) -> Result<Saved, SaveError>
         baseline,
         record_warning,
         record,
+        merged: false,
     })
 }
 
@@ -695,5 +761,121 @@ mod tests {
         let recs = h.records().unwrap();
         assert_eq!(recs.len(), 3);
         assert_eq!(h.read_before(&recs[0]).unwrap().unwrap(), b"3");
+    }
+
+    fn autosave_at(
+        path: &Path,
+        text: &[u8],
+        expected: &Baseline,
+        h: &History,
+        now: u64,
+    ) -> Result<Saved, SaveError> {
+        save_at(
+            SaveRequest {
+                path,
+                bytes: text,
+                expected,
+                mode: SaveMode::CheckConflict,
+                kind: RecordKind::AutoSave,
+            },
+            h,
+            now,
+        )
+    }
+
+    #[test]
+    fn consecutive_autosaves_share_one_record() {
+        let (tmp, h) = setup("autosave-merge");
+        let p = tmp.0.join("a.txt");
+        fs::write(&p, "v0\n").unwrap();
+        let now = now_ms();
+        let s1 = autosave_at(&p, b"v1\n", &base(&p), &h, now).unwrap();
+        assert!(!s1.merged);
+        let s2 = autosave_at(&p, b"v2\n", &s1.baseline, &h, now + 1_000).unwrap();
+        assert!(s2.merged);
+        let s3 = autosave_at(&p, b"v3\n", &s2.baseline, &h, now + 2_000).unwrap();
+        assert!(s3.merged);
+        let recs = h.records().unwrap();
+        assert_eq!(recs.len(), 1, "続けての自動保存は 1 件");
+        assert_eq!(recs[0].kind, RecordKind::AutoSave);
+        assert_eq!(recs[0].after_hash, crate::document::hash_hex(b"v3\n"));
+        assert!(recs[0].updated_ms.is_some());
+        assert_eq!(
+            h.read_before(&recs[0]).unwrap().as_deref(),
+            Some(&b"v0\n"[..]),
+            "保存の前の内容は最初の自動保存の前"
+        );
+        // Revert Last Save は続けての自動保存の前（v0）に戻る
+        let r = revert_last(&p, SaveMode::CheckConflict, &h).unwrap();
+        assert_eq!(r.bytes, b"v0\n");
+        assert_eq!(fs::read(&p).unwrap(), b"v0\n");
+        assert_eq!(names(&tmp.0), ["a.txt", "config"], "一時ファイルが残らない");
+    }
+
+    #[test]
+    fn manual_saves_and_time_gaps_start_new_records() {
+        let (tmp, h) = setup("autosave-split");
+        let p = tmp.0.join("a.txt");
+        fs::write(&p, "v0\n").unwrap();
+        let now = now_ms();
+        let s1 = autosave_at(&p, b"v1\n", &base(&p), &h, now).unwrap();
+        // ⌘S は自動保存にまとめない
+        let s2 = save_text(&p, b"v2\n", &s1.baseline, &h).unwrap();
+        assert!(!s2.merged);
+        // ⌘S の後の自動保存は新しい記録
+        let s3 = autosave_at(&p, b"v3\n", &s2.baseline, &h, now + 1_000).unwrap();
+        assert!(!s3.merged);
+        // 間が空いたら新しい記録
+        let s4 = autosave_at(&p, b"v4\n", &s3.baseline, &h, now + MERGE_IDLE_MS + 60_000).unwrap();
+        assert!(!s4.merged);
+        // 長く続いた（最初から 30 分を超えた）ら新しい記録
+        let s5 = autosave_at(&p, b"v5\n", &s4.baseline, &h, now_ms() + MERGE_SPAN_MS + 1).unwrap();
+        assert!(!s5.merged);
+        let kinds: Vec<RecordKind> = h.records().unwrap().iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                RecordKind::AutoSave,
+                RecordKind::Save,
+                RecordKind::AutoSave,
+                RecordKind::AutoSave,
+                RecordKind::AutoSave
+            ]
+        );
+    }
+
+    #[test]
+    fn autosave_never_writes_over_external_changes() {
+        let (tmp, h) = setup("autosave-conflict");
+        let p = tmp.0.join("a.txt");
+        fs::write(&p, "v0\n").unwrap();
+        let now = now_ms();
+        let s1 = autosave_at(&p, b"v1\n", &base(&p), &h, now).unwrap();
+        // 外で書き換えられた
+        fs::write(&p, "external\n").unwrap();
+        let e = autosave_at(&p, b"v2\n", &s1.baseline, &h, now + 1_000).unwrap_err();
+        assert!(matches!(e, SaveError::Conflict(Conflict::Modified { .. })));
+        assert_eq!(fs::read(&p).unwrap(), b"external\n");
+        assert_eq!(h.records().unwrap().len(), 1, "記録も増えない");
+        // 消された
+        fs::remove_file(&p).unwrap();
+        let e = autosave_at(&p, b"v2\n", &s1.baseline, &h, now + 2_000).unwrap_err();
+        assert_eq!(e, SaveError::Conflict(Conflict::Deleted));
+        assert!(!p.exists(), "消されたファイルを作り直さない");
+    }
+
+    #[test]
+    fn autosave_after_revert_is_a_new_record() {
+        let (tmp, h) = setup("autosave-revert");
+        let p = tmp.0.join("a.txt");
+        fs::write(&p, "v0\n").unwrap();
+        let now = now_ms();
+        autosave_at(&p, b"v1\n", &base(&p), &h, now).unwrap();
+        let r = revert_last(&p, SaveMode::CheckConflict, &h).unwrap();
+        let s = autosave_at(&p, b"v2\n", &r.saved.baseline, &h, now + 1_000).unwrap();
+        assert!(!s.merged, "最新の記録は取り消し（Revert）なのでまとめない");
+        // 取り消しの取り消しもできる（v2 → v0）
+        let r2 = revert_last(&p, SaveMode::CheckConflict, &h).unwrap();
+        assert_eq!(r2.bytes, b"v0\n");
     }
 }

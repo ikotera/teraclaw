@@ -1,0 +1,18 @@
+[package]
+name = "teraclaw-mac"
+description = "teraclaw の macOS 固有の処理（ゴミ箱）。Windows・Linux は後で teraclaw-win・teraclaw-linux を並べる（R-019）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+teraclaw-files = { path = "../teraclaw-files" }
+
+# NSFileManager の trashItemAtURL（安全なバインディング。unsafe を使わない）。gpui が既に依存している版で、
+# 機能を足すだけ（パッケージは増えない）
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSError", "NSString"] }
+
+[lints]
+workspace = true
