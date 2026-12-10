@@ -1966,13 +1966,38 @@ impl Render for EditorPanel {
                         .px_4()
                         .py_2()
                         // 利用者がプレビューを動かした・押した（ソースへ戻るときの位置の決め方に使う）
-                        .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, _| {
-                            this.mark_md_interacted(uid)
-                        }))
+                        // （スクロールは `on_scroll`（バブル段階）では拾えない: TextView 内の一覧が先に処理して
+                        // 止めるため、キャプチャ段階で窓のイベントを直接見る。S4c.1）
+                        .child({
+                            let me = cx.weak_entity();
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let me = me.clone();
+                                    window.on_mouse_event(
+                                        move |e: &ScrollEvent, phase, _window, cx| {
+                                            if phase == DispatchPhase::Capture
+                                                && bounds.contains(&e.position)
+                                            {
+                                                let _ = me.update(cx, |this, _| {
+                                                    this.mark_md_interacted(uid)
+                                                });
+                                            }
+                                        },
+                                    );
+                                },
+                            )
+                            .absolute()
+                            .size_full()
+                        })
                         .capture_any_mouse_down(cx.listener(
                             move |this, _: &MouseDownEvent, _, _| this.mark_md_interacted(uid),
                         ))
-                        .when_some(md, |d, st| d.child(TextView::new(&st).size_full()))
+                        // 要素側にも `scrollable(true)` が要る: TextView は描画のたびに状態の `scrollable` を要素の値
+                        // （既定 false）で上書きするため、状態にだけ指定すると中身の高さで伸びて動かない（S4c.1）
+                        .when_some(md, |d, st| {
+                            d.child(TextView::new(&st).scrollable(true).size_full())
+                        })
                         .into_any_element()
                 }
                 (Some(state), None) => {
@@ -2040,5 +2065,186 @@ mod tests {
         assert_eq!(Resolve::parse("reload"), Some(Resolve::Reload));
         assert_eq!(Resolve::parse("cancel"), Some(Resolve::Cancel));
         assert_eq!(Resolve::parse("x"), None);
+    }
+}
+
+/// 実際の GPUI のイベント経路（`VisualTestContext::simulate_event` → 窓の入力の振り分け → 要素の
+/// ヒット判定）でホイール・トラックパッドのスクロールを送る試験（S4c.1）。本番の窓・設定には触れない。
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // 試験では失敗＝panic が目的
+mod preview_scroll_tests {
+    // `use super::*` は gpui の `test` 属性まで取り込み、展開が止まるので個別に取り込む
+    use super::EditorPanel;
+    use gpui_kit::{
+        Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext,
+        point, px,
+    };
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    /// 段落が 200 個ある長い Markdown（先頭の見出しと、段落の通し番号を持つ）。
+    fn long_markdown() -> String {
+        let mut s = String::from("# Long document\n\n");
+        for i in 0..200 {
+            s.push_str(&format!(
+                "Paragraph {i}: the quick brown fox jumps over the lazy dog.\n\n"
+            ));
+        }
+        s
+    }
+
+    struct Fixture {
+        dir: PathBuf,
+    }
+
+    impl Fixture {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "teraclaw-preview-scroll-{tag}-{}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("long.md"), long_markdown()).unwrap();
+            Self { dir }
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn open_preview<'a>(
+        fx: &Fixture,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<EditorPanel>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+        });
+        let (panel, cx) = cx.add_window_view(|window, cx| {
+            EditorPanel::new(None, false, None, None, window, cx)
+        });
+        let path = fx.dir.join("long.md");
+        panel.update_in(cx, |p, window, cx| {
+            p.open_file(path, None, false, true, window, cx)
+        });
+        for _ in 0..20 {
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(50));
+            if panel.read_with(cx, |p, _| p.active_state().is_some()) {
+                break;
+            }
+        }
+        panel.update_in(cx, |p, window, cx| p.toggle_markdown(window, cx));
+        for _ in 0..10 {
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        (panel, cx)
+    }
+
+    /// プレビューの先頭の段落の元の位置（上端から下へ探す）。
+    fn top_offset(panel: &Entity<EditorPanel>, cx: &mut VisualTestContext) -> Option<usize> {
+        panel.read_with(cx, |p, cx| {
+            let md = p.active_tab()?.md.as_ref()?;
+            let st = md.state.read(cx);
+            let b = st.bounds();
+            (0..40).find_map(|i| {
+                st.source_offset_for_point(point(b.origin.x + px(24.), b.origin.y + px(8. + 6. * i as f32)))
+                    .map(|h| h.offset())
+            })
+        })
+    }
+
+    fn wheel(cx: &mut VisualTestContext, delta: ScrollDelta, phase: TouchPhase) {
+        let size = cx.update(|window, _| window.viewport_size());
+        cx.simulate_event(ScrollEvent {
+            position: point(size.width / 2., size.height / 2.),
+            delta,
+            modifiers: Modifiers::default(),
+            touch_phase: phase,
+            source: ScrollSource::Pointer,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[gpui_kit::test]
+    fn mouse_wheel_scrolls_the_markdown_preview(cx: &mut TestAppContext) {
+        let fx = Fixture::new("wheel");
+        let (panel, cx) = open_preview(&fx, cx);
+        assert!(panel.read_with(cx, |p, _| p.active_tab().unwrap().md.as_ref().unwrap().showing));
+        let before = top_offset(&panel, cx);
+        assert!(before.is_some_and(|b| b < 40), "最初は先頭: {before:?}");
+        for _ in 0..10 {
+            wheel(cx, ScrollDelta::Lines(point(0., -5.)), TouchPhase::Moved);
+        }
+        let after = top_offset(&panel, cx);
+        assert!(after > before.or(Some(0)), "表示する段落が変わっていない: {before:?} → {after:?}");
+    }
+
+    #[gpui_kit::test]
+    fn trackpad_scrolls_the_markdown_preview_and_marks_interaction(cx: &mut TestAppContext) {
+        let fx = Fixture::new("pad");
+        let (panel, cx) = open_preview(&fx, cx);
+        let before = top_offset(&panel, cx);
+        wheel(cx, ScrollDelta::Pixels(point(px(0.), px(-4.))), TouchPhase::Started);
+        for _ in 0..30 {
+            wheel(cx, ScrollDelta::Pixels(point(px(0.), px(-60.))), TouchPhase::Moved);
+        }
+        wheel(cx, ScrollDelta::Pixels(point(px(0.), px(0.))), TouchPhase::Ended);
+        let after = top_offset(&panel, cx);
+        assert!(after > before.or(Some(0)), "トラックパッドで段落が変わっていない: {before:?} → {after:?}");
+        assert!(panel.read_with(cx, |p, _| p.active_tab().unwrap().md.as_ref().unwrap().interacted));
+    }
+
+    #[gpui_kit::test]
+    fn scroll_then_back_to_source_puts_the_cursor_near_the_scrolled_paragraph(cx: &mut TestAppContext) {
+        let fx = Fixture::new("back");
+        let (panel, cx) = open_preview(&fx, cx);
+        for _ in 0..30 {
+            wheel(cx, ScrollDelta::Lines(point(0., -5.)), TouchPhase::Moved);
+        }
+        let top = top_offset(&panel, cx).expect("上端の段落");
+        panel.update_in(cx, |p, window, cx| p.toggle_markdown(window, cx));
+        cx.run_until_parked();
+        let cursor = panel.read_with(cx, |p, cx| p.active_state().unwrap().read(cx).cursor());
+        assert!(cursor > 1000, "スクロールした先にカーソルが移っていない: {cursor}");
+        assert!(cursor.abs_diff(top) < 200, "上端 {top} とカーソル {cursor} が離れている");
+    }
+
+    #[gpui_kit::test]
+    fn without_scrolling_the_cursor_returns_unchanged(cx: &mut TestAppContext) {
+        let fx = Fixture::new("keep");
+        let (panel, cx) = open_preview(&fx, cx);
+        panel.update_in(cx, |p, window, cx| p.toggle_markdown(window, cx));
+        cx.run_until_parked();
+        let cursor = panel.read_with(cx, |p, cx| p.active_state().unwrap().read(cx).cursor());
+        assert_eq!(cursor, 0);
+    }
+
+    #[gpui_kit::test]
+    fn round_trip_keeps_the_scrolled_position(cx: &mut TestAppContext) {
+        let fx = Fixture::new("round");
+        let (panel, cx) = open_preview(&fx, cx);
+        for _ in 0..30 {
+            wheel(cx, ScrollDelta::Lines(point(0., -5.)), TouchPhase::Moved);
+        }
+        let top = top_offset(&panel, cx).expect("上端の段落");
+        // プレビュー → ソース → プレビュー（カーソルはスクロール先へ移り、そこがまた見えている）
+        for _ in 0..2 {
+            panel.update_in(cx, |p, window, cx| p.toggle_markdown(window, cx));
+            for _ in 0..10 {
+                cx.run_until_parked();
+                cx.executor().advance_clock(Duration::from_millis(50));
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        }
+        let again = top_offset(&panel, cx).expect("戻した後の上端の段落");
+        assert!(again > 1000, "先頭へ戻ってしまった: {again}");
+        assert!(again.abs_diff(top) < 1500, "位置が大きくずれた: {top} → {again}");
     }
 }

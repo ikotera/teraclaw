@@ -1,6 +1,7 @@
 # teraclaw 引き継ぎ書
 
 - 更新日: 2026-12-10（S4c 完了・v0.8.0 の時点。§1〜§3・§4・§8・§9 の S4c 関係を追記）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
+- **S4c.1（2026-12-10、サブエージェントが実装。版上げ・commit・push・入れ替えは親が行う）**: WISHLIST の「プレビューモードがスクロールしない」を R-046 として修正済み（原因は `TextView` の要素側の `scrollable` の欠落。[S4c1-notes](docs/steps/S4c1-notes.md)）。変更は `editor.rs`・`teraclaw-app/Cargo.toml`（dev-dependency）・`Cargo.lock`（追加のみ）・PLAN・docs。版は v0.8.1 の候補。S4d とは混ぜていない。
 - 次にやること: **S4d（端末、v0.9.0）**。S4c の前面の窓での確認（[S4c-notes](docs/steps/S4c-notes.md) §5・§9）も残っている
 - 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.4 以降が S4d・S4e）→ [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
 - 食い違ったら PLAN.md が優先。「現状」の項（プロセス・ディスク・負荷）は 2026-12-10 12:19〜12:22 JST の時点の値で、**再開時に必ず確かめ直す**

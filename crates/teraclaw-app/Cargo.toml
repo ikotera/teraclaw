@@ -45,5 +45,9 @@ smol = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
 
+# 実際の GPUI のイベント経路を通す試験用（S4c.1。窓は持たない試験用の窓。本番のビルドには入らない）
+[dev-dependencies]
+gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+
 [lints]
 workspace = true
