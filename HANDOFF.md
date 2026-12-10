@@ -1,137 +1,107 @@
 # teraclaw 引き継ぎ書
 
-- 作成日: 2026-12-08
-- 経緯: Hermes Agent のデスクトップ版のセッション（2026-12-03〜12-08）で行った検討を、teraclaw の新しいセッションへ引き継ぐ
-- 新しいセッションでの読み順: この文書 → [PLAN.md](PLAN.md) → [WISHLIST.md](WISHLIST.md) → gateway 側の `../zeroclaw/PLAN.md`（§8.7〜§8.8、§9、§11.2）
-- 正本: 計画・決定・要望の正本は PLAN.md と WISHLIST.md。この文書は経緯と現状の要約であり、食い違ったら PLAN.md を優先する
+- 更新日: 2026-12-10（S4b 完了・v0.7.0 の時点）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
+- 次にやること: **S4c（v0.8.0）**。S4b から先は実装していない
+- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.3 が S4c、§6 がテーマ、§8 が保存の安全策、§9 が Markdown）→ [S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
+- 食い違ったら PLAN.md が優先。「現状」の項（プロセス・ディスク・負荷）は 2026-12-10 12:19〜12:22 JST の時点の値で、**再開時に必ず確かめ直す**
 
----
+## 1. 現状（確認済みの事実）
 
-## 1. teraclaw とは
+- リポジトリ: `ikotera/teraclaw`（非公開）、ローカル `~/Github/teraclaw`、`main`。このドキュメント更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
+- 完了: S0〜S4b（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分）
+- 入れ替え済み: `/Applications/teraclaw.app` と `~/.local/bin/teraclaw-cli` は v0.7.0（GUI 約 33.9 MB、CLI 1.7 MB）
+- 12:19〜12:22 の Mac: ディスク空き 16〜17 GB。負荷（load average）は 12:22 に 39 と高かった（他のセッションのビルド等の可能性。未調査）。zeroclaw gateway は `pgrep` で見えなかった
 
-Hermes Agent のような自己改善型のエージェントを、軽く（Rust）、細かくカスタマイズでき、多数のプロジェクトを横断して管理できる形で、自分専用に持つためのプロジェクト。
+## 2. 決定事項（再質問しない）
 
-| 層 | 実体 | 状態 |
-|---|---|---|
-| gateway（エージェントの本体） | ZeroClaw のフォーク `ikotera/zeroclaw`（ローカル `~/Github/zeroclaw`、ブランチ `main`、タグ `ikotera-v0.7.0`） | 動作中。Claude Max の枠で `claude` CLI 経由で接続、会話中のスキルの自己改善あり |
-| カスタム GUI | このリポジトリ `ikotera/teraclaw`（非公開、ローカル `~/Github/teraclaw`） | 計画のみ（PLAN.md、v0.1.0）。コードは未着手 |
-| 設定とスキルの持ち出し | `~/.zeroclaw` を git で管理（`../zeroclaw/scripts/ikotera-home.sh`） | 手元の git のみ。GitHub のリポジトリは未作成 |
+- 技術: **Rust のみ**。GUI は GPUI＋GPUI Kit（`gpui-kit =0.13.0`、固定する GPUI は `gpui-pre 0.3.16`）。`rust-toolchain.toml` で 1.100.1 に固定（このリポジトリだけ）。将来 Windows・Linux でも使うので OS 固有の処理は `teraclaw-mac` 等に閉じ込める。Swift・Web 技術は使わない
+- 言語: **画面の文言はすべて英語**（R-042。メニュー・CLI の出力も）。文書・コメントは日本語
+- 日本語 IME: 利用者が S0・S2 のときに確認して問題なし。S3 以降の入力欄（送信の Return・変換中の Return）の実操作は未確認
+- 配置: layout.svg の A〜G、「標準タイトルバーの下にタブを置く」位置は利用者承認済み（信号機と同じ段には上げない）
+- ステップの分け方（Q20、**推奨をすべて承認済み**）: S4a ファイルの木とエディタの基本（済）／S4b Git と差分（済）／S4c 使い心地（v0.8.0）／S4d 端末（v0.9.0）／S4e 言語サーバー（v0.10.0）。S5 以降は 0.11.0〜0.15.0 に繰り下げ済み
+  - 自動保存の既定は「フォーカスが外れたら」、Git は表示と塊の取り消しまで（ステージ・commit・push は入れない）、保存の記録は 1 ファイル 20 版・合計 200 MB、D のタブは Zed と同じ仮のタブ、端末はタブで複数、言語サーバーは Rust・Python・TS/JS から同時に 2 つまで（使わなくなって 10 分で止める）
+- R-045（定期ジョブの GUI。gateway の cron＋launchd＋cron）は **S5** に割り当て済み。システムのジョブの変更範囲（Q21）は未決で、S5 の着手時に利用者へ確認する（S4c〜S4e では扱わない）
 
-## 2. 決定事項と理由
+### S4c で作るもの（S4-plan §3.3、PLAN §8.2）
 
-| 決定 | 理由 |
-|---|---|
-| ハーネスは自作しない。ZeroClaw をフォークして足りない機能を足す | ゼロから作ると Hermes の周辺機能の作り直しに数か月かかる。ZeroClaw は Rust で軽く（待機約 16〜40 MB）、承認・サンドボックス・cron・MCP・チャネルが揃っている |
-| GUI は Zed や Hermes の画面の組み合わせ・拡張ではなく、専用のカスタム GUI を作る | 利用者の判断。両者に細かな不満点が多い。Zed は1窓1プロジェクトで横断管理が苦手、Hermes の画面（Electron）は約 1.2〜1.5 GB・応答の流し込み中に CPU 約 70% |
-| GUI は gateway と分け、共通の窓口（バックエンドの trait）＋ gateway ごとのアダプターにする | 将来 Hermes 等へ置き換え・併用できるようにする（PLAN §4.1、§9.2 Q12） |
-| 最初に優先する gateway は ZeroClaw のフォーク | gateway だけで Hermes より約 0.6〜0.9 GB 軽い。メモリ 8 GB の Mac で効く |
-| Claude への接続は `claude` CLI を stream-json で使う方式（方式 B、提供元名 `claude_cli`）。道具の呼び出しは XML 方式 | ACP 方式は RSS が大きく、設定を誤ると約 5 万トークンの既定プロンプトに戻る。MCP 方式は ZeroClaw の承認と記録を通らず、スキルの自己改善の前提が崩れる |
-| スキルは dotfiles で他のエージェントと共有せず、teraclaw 専用で管理する。ただし設定とスキルを他の環境・クラウドへ持ち出せるようにする | 利用者の判断。他のエージェントを使う機会が少なく、共有の手間に見合わない |
-| Electron は使わない。GUI の技術（GPUI／Tauri 2／SwiftUI＋Rust コア）は S0 で計測して決める | 省資源が最優先 |
+- テーマ LightMATLAB / DarkMATLAB: 原本は `../matlab-themes/zed/MATLAB.json`（Zed 形式を読む案。S4-plan §6）。Kit の構文キーに無い 10 個は親の色で代用され、DarkMATLAB で一部の色が変わる点を PLAN に書く。**「Kit の `Theme` に渡せば外観の切り替えに追従する」は推測で、最初に確かめる**
+- 字体・行間（`Editor` の `.font_family`／`.text_size`／`.line_height` で上書き）。自動保存（衝突・UTF-8 でない・読み取り専用では保存しない。続けての自動保存は記録を 1 つにまとめる）。Markdown のソース⇄プレビュー（⌘⇧V。プレビューでの編集は対象外）。木でのファイル操作（新規・名前の変更・ゴミ箱・移動、⌘Z。計画 → 記録 → 実行 → 取り消し）。⌘P
+- ⌘⇧F（プロジェクト内検索）は後回しの推奨（S4-plan §10 の 14）。ファイル操作の部品の候補は file-classifier の `fc-core` の `exec.rs`・`journal.rs`・`transfer.rs`、`fc-mac` の `move_to_trash`（S4-plan §3.3、PLAN §8.5）
 
-## 3. gateway（ZeroClaw フォーク）の現状
+## 3. 実装の地図
 
-### 3.1 入っている変更（タグ別）
+- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。計画にある `teraclaw-terminal`（S4d）・`teraclaw-mac`・`teraclaw-hermes` はまだ無い
+- 主なもの（詳細は各ステップの記録）:
+  - `teraclaw-core`: モデル、共通の窓口 `Backend`、状態機械、集計、認証情報の保管の trait（`keyring` 3.6.3）、`SecretString`
+  - `teraclaw-zeroclaw`: gateway の REST・WebSocket・ペアリング（同期の `ureq`＋`tungstenite`）
+  - `teraclaw-files`: 木の状態、フォルダのタブ、`.gitignore`、`git.rs`（git の読み取り）、`watch.rs`（監視の範囲）
+  - `teraclaw-editor`: 読み込みの判定、安全な保存、保存の記録と取り消し（`history.rs`）、`hunks.rs`（塊の取り消し）
+  - `teraclaw-app`: `src/app/` に `chat`・`editor`・`diff_view`・`files`・`sessions`・`workspace`・`watcher`・`gateway_auth`・`settings`（確認用の環境変数の一覧）など
+- ファイルの木・安全な保存・履歴・差分・監視は**既存実装を読んで再利用する**（作り直さない）。S4c のファイル操作・自動保存は S4a の `save`（`SaveMode`、記録の種類）を通す
+- file-classifier（`../file-classifier`、MIT、利用者のリポジトリ）は木の状態・記録・`run_git`・パニックの記録を流用済みで、今後も使える。ただし GPUI の版が違う（file-classifier は `gpui 0.2`、teraclaw は `gpui-pre 0.3.16`）ので画面の部品は丸ごとコピーせず、Kit に同じ部品があればそちらを優先する（S4-plan §4.1）
 
-| 版 | 内容 |
-|---|---|
-| ikotera-v0.1.0〜0.2.0 | 提供元 `claude_cli`（`crates/zeroclaw-providers/src/claude_cli.rs`、`claude_cli/protocol.rs`）。Claude Max の枠で使える |
-| ikotera-v0.3.0〜0.5.0 | プロンプト方式の道具呼び出しをスキル作成・見直しで数える修正（本家 PR #13008・#13009、メンテナー承認済み）、Web 管理画面のビルドと配置、`~/.local/bin/zeroclaw` への入れ替え |
-| ikotera-v0.6.0（S6） | 自己改善の最小実装: 会話中の `skill_manage`（create・部分置換の patch・変更前の版の保存 `skills/.history/`・restore）、指示文「Skill Curation」（設定 `[skills.skill_improvement] in_conversation`、既定 false）、gateway `/ws/chat` のターン後の見直し（#11332 の gateway 部分）、ドットで始まるフォルダをスキルとして読まない |
-| ikotera-v0.7.0（S7） | 設定とスキルの持ち出し `scripts/ikotera-home.sh`（init・export・import・status・check）、秘密情報の検査（export 時と pre-commit） |
+## 4. コマンド
 
-本家への PR 候補は4件（`../zeroclaw/PLAN.md` §8.8）。PR は未作成。
+```bash
+cargo test                                  # GUI を含まない（コア・CLI・files・editor・zeroclaw）
+cargo test -p teraclaw-app                  # GUI のクレート
+cargo clippy --all-targets
+cargo clippy -p teraclaw-app --all-targets
+cargo build -p teraclaw-app --release -j 4  # リリースビルド（並列は 4。ビルドを並行させない）
+TERACLAW_DEMO=1 target/release/teraclaw     # デモのデータで起動。gateway に繋がない
+scripts/bundle.sh                           # dist/teraclaw.app を作る
+scripts/bundle.sh --install                 # 作って /Applications に入れる（起動中なら終了させて置換）
+scripts/bump_version.sh minor               # 版を上げて commit・タグ（S4c 完了時に v0.8.0）
+python3 -I scripts/s4a_check.py flows       # shots / measure もある
+python3 -I scripts/s4b_check.py flows       # shots / measure もある（実際の usage はスクリプトで確認）
+```
 
-### 3.2 利用者の日常設定（`~/.zeroclaw/config.toml`）
+- 最新の検証（S4b。親が 2026-12-10 に再実行）: `cargo test` 190 件＋`cargo test -p teraclaw-app` 25 件＝215 件が通過、clippy は両方とも警告 0。画面は親が確認した。**クリック・キーの実操作は未確認**（S4b-notes §9 に利用者に試してもらう手順がある）
 
-- `prompt_injection_mode = "compact"`、`in_conversation = true`、見直しの発火は1ターン3ラウンド
-- 機械的な自動作成は off（名前が長くなる。日本語の依頼では作られない可能性）
-- `read_skill`・`skill_manage` は自動承認（利用者が継続を決定: §6.1 Q-a）
-- 変更前の設定は `config.toml.bak-s6`
+## 5. 認証・署名
 
-### 3.3 実機での確認結果（Sonnet）
+- gateway のトークンは macOS のキーチェーン（`keyring` 3.6.3）。service は `com.ikotera.teraclaw`、account は gateway の URL。優先順位は 環境変数 `TERACLAW_ZEROCLAW_TOKEN` → キーチェーン → 未設定。**Finder から起動して「未設定」と出るのは失効ではない**（環境変数が無く、まだ保存していないだけ）
+- ペアリング: GUI の「Pair with Gateway…」か `teraclaw-cli pair`。コードは 6 桁ではなく 32 字程度の英数字。**実際の値を変換せず、`<` `>` を付けずに貼る**。コード・トークンを会話に貼らせない・保存しない・記録に書かない
+- 署名: ad-hoc 署名だと版を上げるたびにキーチェーンの許可が聞かれる。personal-assistant の既存の対策を S3.3 で流用し、`scripts/bundle.sh` は既存の「Apple Development」証明書を自動選択する（`TERACLAW_SIGN_IDENTITY` で指定可。無ければ ad-hoc）。**証明書は新規作成していない**。共通知識は knowledge-base の「証明書署名によるキーチェーン許可の保持」と、dotfiles の `shared-references/dev/{stack-selection.md,templates/scripts/bundle.sh}` に反映済み
+- 版を上げた後に許可ダイアログが出ないことは、利用者から未報告。**解決したとは断定しない**
 
-- 1回の指示ではスキルを作らず、利用者が「来月以降もこのやり方で」と確認した時点で `monthly-sales-report` を作った
-- 別の会話でスキルを読んで正しく報告し、「列を足して」で該当箇所だけを直した（変更前の版が残る）
-- gateway 経由でも応答の後に見直しが走った（直前に会話中で直した場合はクールダウンで書き換えない）
-- 品質の課題: 例の行にその回の値が入る、日付入りの経緯の行が本文に混じる、`calculator` の多用
+## 6. gateway（ZeroClaw フォーク）
 
-## 4. 計測値（比較の基準）
+- フォーク `~/Github/zeroclaw`（`main`、タグ `ikotera-v0.8.0`、本家は 0.9.0）、実行ファイルは `~/.local/bin/zeroclaw`。承認の要求に引数の全文 `arguments` と `arguments_truncated`（64 KB で切る）を足し、秘密らしいキーの値は伏せる。`arguments_summary` は互換のため残した。旧い gateway では要約と警告のまま
+- gateway は `zeroclaw gateway start`、`127.0.0.1:42617`。利用者の日常設定は `~/.zeroclaw/`
+- フォークに変更を足すなら、そちらのリポジトリの規約（`AGENTS.md`・PLAN）を先に読む。本家の `master` は触らない。runtime の `relay::local_dial_tests` 2 件が既知の失敗（変更前から。現在の不具合とは断定しない）
+- 2026-12-08 の旧引き継ぎにあった gateway 側の未実施項目（スキルの変更の自動 commit＝旧 Q-b、持ち出し用の非公開リポジトリ `ikotera/teraclaw-home` の作成と `~/.zeroclaw` の push＝旧 Q-c。利用者は承認済み）は、**現状を確認していない**。着手するなら `../zeroclaw/PLAN.md` と `../zeroclaw/docs/ikotera/usage.md` で状態を見てから（teraclaw 本体の S4c〜とは無関係）。push 前に `scripts/ikotera-home.sh check` で秘密情報が無いことを確かめる
+- 比較の基準の計測値（この Mac: M1、8 コア、メモリ 8 GB）: ZeroClaw gateway 待機中 約 15.6 MB、Hermes gateway 約 620〜740 MB、Hermes デスクトップ版の画面 約 1.2 GB・流し込み中 CPU 約 70%。比較は `vmmap --summary` の Physical footprint で行う（RSS は圧縮メモリで小さく出る）
 
-この Mac: Apple Silicon（M1）、8 コア、メモリ 8 GB。
+## 7. 安全上の注意（必ず守る）
 
-| 対象 | 値 |
-|---|---|
-| ZeroClaw gateway 待機中 | Physical footprint 約 15.6 MB、60 秒で CPU 0.02 秒 |
-| ZeroClaw gateway 3 会話同時 | ピーク約 26 MB（`claude` の子プロセスは別に最大3個・合計約 365 MB） |
-| `claude` CLI 1回 | 約 250〜370 MB、約 2 秒の CPU |
-| Hermes gateway（Python） | 約 620〜740 MB（ピーク 1.0 GB）、CPU 中央値コア1つの約 9%（待機中も上位1割で約 37%） |
-| Hermes デスクトップ版の画面 | 約 1.2 GB、流し込み中 CPU 約 70% |
-| `hermes acp`（Zed からの中継） | 1つ約 180〜200 MB |
-| Zed（3 プロジェクト） | 約 1.2 GB |
-| 1時間の CPU の内訳 | 張り付きの主因はエージェントが実行したビルド・計算（688 回中 539 回で稼働）。Python の gateway は全体の約 2% |
+- ファイルの保存・塊の取り消しの試験は**一時フォルダの試験用リポジトリだけ**。本物のリポジトリを書き換えない。利用者のファイル・本番の config・キーチェーンに試験で触れない（デモ＋一時の設定フォルダ＋別のキーチェーンの service を使う）
+- gateway への実依頼: 記憶の既存の行（`user_msg` 等）が上書きされた前例がある。S3 の試験で増えた記憶 3 件は利用者の指示で削除済み（残りは当時 4 件）。**今後勝手に消さない**。生きている gateway へ設定・DB 全体の復元をしない。ペアリング試験は隔離した設定＋別ポート＋偽の gateway を優先し、実物を使ったら自分が作った端末の登録だけを片づける。**利用者の gateway の起動・停止は、依頼がない限りしない**
+- ビルド: グローバルの build-queue（`~/.local/bin/cargo` のラッパー）で 1 本ずつ。回避しない。`-j 4`。メモリは 8 GB。ディスク空きを確かめ、勝手に掃除しない
+  - 過去に他セッションのビルドと重なって高負荷になり、gateway が 2 回止まった（因果は未確定）。リリースビルドの出力が 1 回消えた（原因未確定。当時容量不足だったとは断定できない）。ビルド前に負荷（`uptime`）・空き・プロセスを確かめ、別プロジェクトのビルドは止めない
+- 画面の確認は合成のキー・マウスを送らず、環境変数＋アプリ内のタイマーで行う
+- 確認スクリプトの固定 sleep は高負荷で落ちる（`s4a_check.py flows` が 1〜2 件落ち、3 回目で全件 ok。原因は未確定）。**次に直す候補**
+- 委任したサブエージェントの作業が S4a で 2 回中断した（S4b の開始前に S4a のテスト補完は成功）。子が止まったら報告を信じず `git status`・テスト・clippy を自分で流す
 
-注意: macOS の RSS は圧縮メモリで小さく出ることがある。比較は `vmmap --summary` の Physical footprint で行う。
+## 8. 既知の未確認・制限
 
-## 5. 作業上の注意（ハマりどころ）
+- S4b: 未追跡・削除・バイナリ・巨大な差分は理由を表示するだけで塊の取り消しはできない。監視は再帰せず最大 400 か所。深い未展開フォルダの新しい変更は手動更新（↻・⌘R）か窓が前面に戻ったときに反映。狭い窓で塊の行の「Revert Hunk」が右端で切れる。前面での定常 CPU・スクロールは未計測
+- 数式・mermaid は未対応（R-023 は未達）、通知・Dock のバッジなし、画像の添付・会話ごとのモデル変更の API なし
+- 窓を 820×560 にすると描画が止まった現象は、後で 9 回試して再現しなかった。**解決とは断定できない**
+- S3.2 のペアリング・Finder 起動での再接続、S2〜S4b の実操作（ドラッグ・右クリック・⌘F 等）は利用者による確認が残っている
+- 計測値（S4b、裏の窓・デモ）: メモリ 93.8 MB（ピーク 100.3 MB）、無操作の CPU 0.0 秒/10 秒、`git status`（追跡 2,364 ファイル）0.03〜0.08 秒、アプリ内の更新 155〜158 ms。MB と MiB が混ざるので、数値の根拠は元の notes を優先（S4b-notes §5、PLAN §11.2）
 
-### 5.1 ZeroClaw フォークの運用規則
+## 9. 再開の手順
 
-- 本家の `master` は触らず、`upstream/master` から切った `main` で作業する
-- PLAN.md・WISHLIST.md・`docs/ikotera/`・`scripts/ikotera-*` は `main` だけに置き、本家への PR には機能の変更だけを載せる（関心事ごとに commit）
-- 版は接頭辞付きのタグ `ikotera-vX.Y.Z`。本家の `bump_version.sh` は使わない
-- 本家の AGENTS.md・CLAUDE.md は上書きしない（本家規約: unwrap/expect 禁止、利用者向け文言は Fluent、ログは英語、新しい外部面は既定で閉じる）
-- commit の author は `ikotera <12778786+ikotera@users.noreply.github.com>`。AI の署名フッターは付けない
+1. `git status`・`git log -1`・`git fetch` で `main` が `origin/main` と一致するか確かめる
+2. `uptime`・`df -h /`・`pgrep -fl zeroclaw`・`pgrep -fl teraclaw` で負荷・空き・プロセスを確かめる（ビルドの前に）
+3. WISHLIST.md の `git diff` と、PLAN §7.3 に最後に転記した後の `git log -p -- WISHLIST.md` を見て、利用者が足した要望を拾う
+4. S4c を PLAN §8.2・S4-plan §3.3 に従って着手。版を上げる前に `git diff --cached --stat` で PLAN.md が入っていることを確かめる
 
-### 5.2 ビルドと検証
+## 10. PLAN.md の整合について（大規模な修正はしていない）
 
-- macOS 27 の回避策: `CARGO_PROFILE_RELEASE_STRIP=none`、`CARGO_PROFILE_RELEASE_LTO=false`
-- clippy は未変更のファイル（`zeroclaw-infra/src/acp_session_store.rs`）で落ちるので `-A clippy::nonminimal_bool` を付ける
-- runtime のテストで `relay::local_dial_tests` の2件が既知の失敗（変更前から）
-- Web 管理画面は `cargo web build` で生成してから `npm run build`。xtask の初回ビルドは約 50 分
-- 入れ替えは `scripts/ikotera-install.sh`（`--no-pull`、`ZEROCLAW_SKIP_WEB=1` で Web を省略）
-- 長いビルドはバックグラウンドで実行し、完了の通知を待つ
-
-### 5.3 その他
-
-- gateway は `zeroclaw gateway start`、`127.0.0.1:42617`。Web 画面の配置先は `~/Library/Application Support/zeroclaw/web/dist`
-- Homebrew 版（v0.9.0、設定 `/opt/homebrew/var/zeroclaw/config.toml`）は残っているが使っていない。変更しない
-- ChatGPT（`openai-codex`）の OAuth ログインも保存済み（有効期限 2026-12-13 頃）
-
-## 6. 未決事項
-
-### 6.1 決定済み（利用者の回答、2026-12-08。すべて yes）
-
-| ID | 論点 | 決定 | 反映状況 |
-|---|---|---|---|
-| Q-a | `read_skill`・`skill_manage` の自動承認を続けるか | 続ける。書き込み先は workspace の `skills/` に限定、変更前の版が `skills/.history/` に残り restore できる | 設定済み（`~/.zeroclaw/config.toml` の `auto_approve`）。追加作業なし |
-| Q-b | スキルの変更を自動で git に commit するか | 自動にする。秘密の検査は pre-commit フックで効かせる | 未実装。gateway 側の次の段階で実装する（`skill_manage` の書き込み後、または見直しの後に `~/.zeroclaw` の git へ commit。`ikotera-home.sh` の検査と整合させる） |
-| Q-c | 持ち出し用の GitHub 非公開リポジトリを作るか | 作る。名前は `ikotera/teraclaw-home`（非公開） | 未作成。`gh repo create ikotera/teraclaw-home --private` → `~/.zeroclaw` に remote を足して push（手順は `../zeroclaw/docs/ikotera/usage.md`）。push 前に `scripts/ikotera-home.sh check` で秘密情報が無いことを確かめる |
-
-### 6.2 未決（利用者の回答待ち）
-
-| ID | 論点 | 推奨 |
-|---|---|---|
-| Q3（PLAN） | Zed と Hermes の GUI の具体的な不満点 | WISHLIST.md に1行ずつ書き足してもらう。S2 の設計の前に必要 |
-| Q4・Q5（PLAN） | GUI の技術とモバイル・リモートの方式 | S0 の計測で決める |
-
-## 7. 次にやること
-
-1. WISHLIST.md の末尾に利用者が足した GUI のレイアウトの要望（[layout.svg](layout.svg) の A オーバービュー、B セッション管理、C チャット、D テキストエディタ、E ターミナル、F ファイルツリーと Git、G ステータスバー）を PLAN §7.3 に転記し、§3 の UI 方針と §8.2 のステップ（E ターミナルは現計画では「S6 以降で判断」）に反映する。まだ PLAN には入っていない
-2. §6.1 の決定を反映する: `ikotera/teraclaw-home` を作って `~/.zeroclaw` を push（Q-c）、スキルの変更の自動 commit を実装（Q-b）
-3. teraclaw の PLAN.md を ZeroClaw 優先に合わせて見直す（S0 の gateway の計測は ZeroClaw 側が済んだので、GUI の技術の計測と、ZeroClaw gateway の API の記録に絞る）
-4. S0: GPUI・Tauri 2・SwiftUI の最小の画面で、空の窓・1,000 件の一覧・Markdown の流し込み・1 万行の編集を計測。ZeroClaw gateway（REST `/api/*`、WebSocket `/ws/chat`、ペアリング）の実際のメッセージを `docs/s0/zeroclaw/` に記録
-5. gateway 側の残課題（優先度順の案）: スキルの指示文の調整（例の値・日付の混入）、channel・webhook・CLI 対話モードでの見直し、約9分かかった問い合わせの原因、見直しの要約を GUI に届ける、スキルの書式検査
-
-## 8. 関連する場所
-
-| 場所 | 内容 |
-|---|---|
-| `../zeroclaw/PLAN.md` | gateway の計画と記録（S0〜S7、§11.2 に実測） |
-| `../zeroclaw/docs/ikotera/usage.md` | フォークの使い方、持ち出しの手順、remote の足し方 |
-| `../zeroclaw/docs/ikotera/s0/` | 接続方式 A・B の比較の記録 |
-| `~/.zeroclaw/` | 利用者の日常設定・スキル・記憶（git で持ち出し対象を管理） |
-| `~/Github/dotfiles/shared-references/dev/` | 開発の進め方（`workflow.md`、`principles.md`、`stack-selection.md`、`macos-look-and-feel.md`、`templates/`） |
-| `~/Github/knowledge-base/02_MOC/Rust製macOSアプリ開発.md` | GPUI と Tauri の勘所 |
-| `~/Github/personal-assistant/PLAN.md` | Tauri 2＋Svelte 5 の前例 |
-| `~/.hermes/hermes-agent/` | 参考実装（MIT）: 自己改善は `agent/prompt_builder.py`・`agent/turn_finalizer.py`・`tools/skill_manager_tool.py`、gateway の接続は `hermes_cli/gateway_client.py` |
+- 冒頭「状態」の行は継ぎ足しの結果、古い記述（「次は S1」等）が残っていたので、今回 1 行だけ現状に直した
+- §13 変更履歴の並びは日付順になっていない（S4b・S4a・S4 分割が S3 系より上、S2 系が下）。内容の誤りではない
+- §8.4 の各ステップの詳細は新しいものが上（S4b → S4a → S3.3 …）。S4b の「確認」は、サブエージェントの報告と親の再実行が混ざった書き方なので、数値の正は本書 §4 の最新検証
+- 要望一覧 §7.3 の R-012・R-017・R-024・R-041・R-028〜R-031 は S4 全体が終わっていないため「計画済」のまま（S4a・S4b の完了分も反映していない）。S4e の完了時にまとめて整合させる
+- §12 の「候補」は未 distill。今回は knowledge-base への大規模な distill はしていない
