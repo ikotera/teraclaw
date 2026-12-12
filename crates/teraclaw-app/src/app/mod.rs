@@ -14,6 +14,8 @@ pub mod files;
 mod gateway_auth;
 pub mod sessions;
 pub mod settings;
+pub mod terminal_panel;
+pub mod terminal_view;
 mod watcher;
 pub mod workspace;
 
@@ -90,6 +92,9 @@ actions!(
         FinderPrev,
         FinderOpen,
         FinderClose,
+        // S4d: E ターミナル
+        NewTerminal,
+        NewTerminalHere,
     ]
 );
 
@@ -169,7 +174,12 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-backspace", TrashItem, Some("FileTree")),
         KeyBinding::new("cmd-z", Undo, Some("FileTree")),
         KeyBinding::new("escape", CancelEdit, Some("FileTree")),
+        // S4d: E ターミナル。⌃` は新しい端末（VS Code・Zed の端末の開閉と同じキー）、端末の区画の中の
+        // ⌘T は同じフォルダで新しい端末。端末の中の割り当ては terminal_view::bind_keys
+        KeyBinding::new("ctrl-`", NewTerminal, None),
+        KeyBinding::new("cmd-t", NewTerminalHere, Some("TerminalPanel")),
     ]);
+    terminal_view::bind_keys(cx);
 }
 
 fn set_menus(cx: &mut App) {
@@ -192,6 +202,7 @@ fn set_menus(cx: &mut App) {
                 MenuItem::action("New Chat", NewChat),
                 MenuItem::action("Open Folder…", OpenFolder),
                 MenuItem::action("Go to File…", FindFile),
+                MenuItem::action("New Terminal", NewTerminal),
                 MenuItem::separator(),
                 MenuItem::action("Save", Save),
                 MenuItem::action("Revert Last Save…", RevertLastSave),
@@ -324,6 +335,18 @@ fn window_bounds(settings: &Settings, saved: Option<WindowRect>, cx: &App) -> Wi
     WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(800.)), cx))
 }
 
+/// テーマの組から端末の配色を作る（テーマが無い側は既定の色）。
+fn terminal_palettes(pair: &teraclaw_editor::ThemePair) -> terminal_view::TerminalPalettes {
+    let mut p = terminal_view::TerminalPalettes::default();
+    if let Some(def) = &pair.light {
+        p.light = teraclaw_terminal::Palette::from_zed_style(&def.style, &p.light).0;
+    }
+    if let Some(def) = &pair.dark {
+        p.dark = teraclaw_terminal::Palette::from_zed_style(&def.style, &p.dark).0;
+    }
+    p
+}
+
 /// 横断管理の画面を開く。
 pub fn run(started: Instant) {
     let settings = Settings::from_env();
@@ -366,6 +389,8 @@ pub fn run(started: Instant) {
         .run(move |cx| {
             gpui_kit::init(cx);
             let mut theme_warnings = editor_theme::install(&theme_pair, cx);
+            // 端末の配色（S4d）: 同じテーマの `terminal.ansi.*`。無いキーは既定の色
+            cx.set_global(terminal_palettes(&theme_pair));
             theme_warnings.extend(theme_pair.warnings.iter().cloned());
             bind_keys(cx);
             set_menus(cx);

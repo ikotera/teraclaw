@@ -16,6 +16,8 @@ teraclaw-zeroclaw = { path = "../teraclaw-zeroclaw" }
 teraclaw-files = { path = "../teraclaw-files" }
 teraclaw-editor = { path = "../teraclaw-editor" }
 teraclaw-mac = { path = "../teraclaw-mac" }
+# E ターミナル（S4d）。GUI・teraclaw 非依存のコア
+teraclaw-terminal = { path = "../teraclaw-terminal" }
 serde_json.workspace = true
 # 構文の色分けの言語（S4a。JSON は tree-sitter の基本に入っている）。増分は docs/steps/S4a-notes.md
 gpui-kit = { version = "=0.13.0", features = [

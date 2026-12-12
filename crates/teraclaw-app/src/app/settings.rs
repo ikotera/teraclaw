@@ -93,6 +93,14 @@
 //! - `TERACLAW_TRASH_DIR=フォルダ` : ゴミ箱の代わりにこのフォルダへ移す（試験で利用者のゴミ箱を使わない）
 //! - `TERACLAW_UI_FINDER_QUERY=文字`・`_AFTER=秒`・`_OPEN=N` : ⌘P を開いて文字を入れ、N 番目を開く
 //!
+//! E ターミナル（S4d。合成イベントを使わずに確かめるため）:
+//! - `TERACLAW_TERMINAL_SHELL=/bin/sh -i` : 起動するシェル（絶対パス＋引数。既定は利用者のログインシェル
+//!   `$SHELL -l`）。確認では利用者のシェルの設定を読ませないために使う
+//! - `TERACLAW_UI_TERMINAL_OPEN=N` : 起動後に N 個の端末をタブで開く（既定 0。起動時はシェルを起動しない）
+//! - `TERACLAW_UI_TERMINAL_INPUT=文`・`_INPUT_AFTER=秒` : その秒数の後に、選んでいる端末へ文字を送る
+//!   （`\n` は改行。打った文字と同じ経路。OS の合成イベントではない）
+//! - `TERACLAW_UI_FOCUS=terminal` : 起動後に端末へフォーカスを置く
+//!
 //! 計測:
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
@@ -135,6 +143,30 @@ pub struct Settings {
     pub fetch_foreground: bool,
     pub chat: ChatSettings,
     pub files: FilesSettings,
+    pub terminal: TerminalSettings,
+}
+
+/// E ターミナルの初期状態と自動の操作（S4d）。
+#[derive(Clone, Debug, Default)]
+pub struct TerminalSettings {
+    pub shell: Option<String>,
+    pub open: usize,
+    pub input: Option<String>,
+    pub input_after: f64,
+}
+
+impl TerminalSettings {
+    fn from_env() -> Self {
+        Self {
+            shell: var("TERACLAW_TERMINAL_SHELL"),
+            open: parse("TERACLAW_UI_TERMINAL_OPEN").unwrap_or(0),
+            input: std::env::var("TERACLAW_UI_TERMINAL_INPUT")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(|v| v.replace("\\n", "\n")),
+            input_after: parse("TERACLAW_UI_TERMINAL_INPUT_AFTER").unwrap_or(1.5),
+        }
+    }
 }
 
 /// F の Files と D のエディタの初期状態と自動の操作（S4a）。
@@ -382,6 +414,7 @@ impl Settings {
             fetch_foreground: flag("TERACLAW_FETCH_FOREGROUND"),
             chat: ChatSettings::from_env(),
             files: FilesSettings::from_env(),
+            terminal: TerminalSettings::from_env(),
         }
     }
 

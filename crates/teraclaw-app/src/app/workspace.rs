@@ -28,12 +28,13 @@ use teraclaw_core::ui_state::{Boundary, PaneLayout, ResolvedLayout, UiState, Win
 use teraclaw_core::{Backend, Timestamp};
 
 use super::chat::{ChatEvent, ChatPanel};
-use super::chrome::{self, STATUS_H, TAB_H, placeholder};
+use super::chrome::{self, STATUS_H, TAB_H};
 use super::editor::{EditorEvent, EditorPanel, InitialEdit, Resolve, resolve_spec};
 use super::editor_theme::{self, EditorStyle};
 use super::file_finder::{FileFinder, FinderEvent};
 use super::files::{FilesEvent, FilesPanel};
 use super::settings::Settings;
+use super::terminal_panel::{TerminalPanel, TerminalPanelEvent};
 use super::watcher::FsWatch;
 use super::{
     About, AssignProject, CloseTab, CloseWindow, CopySessionId, FocusList, FocusSearch,
@@ -41,7 +42,7 @@ use super::{
     RevertLastSave, Save, SelectNext, SelectPrev, SetFacet, ShowProjectInFiles, SortProject,
     SortUpdated, ToggleArchive, ToggleHiddenFiles, ToggleSort, Unassign, Undo, ZoomWindow,
 };
-use super::{FindFile, ToggleMarkdownPreview};
+use super::{FindFile, NewTerminal, ToggleMarkdownPreview};
 use crate::data::{Command, Snapshot, Worker};
 use crate::demo::DemoBackend;
 use crate::stats::{self, FrameStats};
@@ -177,6 +178,8 @@ pub struct Workspace {
     pub files: Entity<FilesPanel>,
     /// D のエディタ（S4a）。
     pub editor: Entity<EditorPanel>,
+    /// E ターミナル（S4d）。
+    pub terminal: Entity<TerminalPanel>,
     /// 起動時の指定（`TERACLAW_UI_OPEN` など）を当てたか。
     initial_chat_done: bool,
     /// 一覧が届いたので、次の描画で起動時の指定を当てる。
@@ -413,6 +416,21 @@ impl Workspace {
         subs.push(cx.observe(&editor, |_, _, cx| cx.notify()));
         Self::restore_files_and_editor(&fs, &ui, &files, &editor, window, cx);
 
+        // E ターミナル（S4d）。起動時にはシェルを起動しない（開いたときだけ子のプロセスを持つ）
+        let term_shell = settings
+            .terminal
+            .shell
+            .as_deref()
+            .and_then(teraclaw_terminal::ShellSpec::parse);
+        let terminal = cx.new(|cx| TerminalPanel::new(term_shell, cx));
+        subs.push(cx.subscribe_in(
+            &terminal,
+            window,
+            |this, _, ev: &TerminalPanelEvent, window, cx| match ev {
+                TerminalPanelEvent::NewRequested => this.open_terminal(window, cx),
+            },
+        ));
+
         let mut tasks = Vec::new();
         Self::schedule_diff_automation(&fs, &files, &editor, &mut tasks, window, cx);
         let snapshot_task = Self::receive_snapshots(worker.snapshots, cx);
@@ -459,6 +477,7 @@ impl Workspace {
         }
         Self::schedule_editor_automation(&fs, &mut tasks, window, cx);
         Self::schedule_s4c_automation(&fs, &mut tasks, window, cx);
+        Self::schedule_terminal_automation(&settings, &mut tasks, window, cx);
         for w in stores
             .warnings
             .iter()
@@ -512,6 +531,7 @@ impl Workspace {
             chat,
             files,
             editor,
+            terminal,
             initial_chat_done: false,
             pending_initial_chat: false,
             close_confirmed: false,
@@ -986,7 +1006,7 @@ impl Workspace {
             self.confirm_unsaved(quit, dirty, window, cx);
             return;
         }
-        self.confirm_close_approvals(quit, window, cx);
+        self.confirm_close_rest(quit, window, cx);
     }
 
     /// 承認待ちの会話があるときの、窓を閉じる・終了の確認。
@@ -1004,16 +1024,14 @@ impl Workspace {
                 .cancel_text("Cancel")
                 .show_cancel(true)
                 .on_ok(move |_, window, cx| {
+                    // 端末でプロセスが動いていれば、続けてその確認を出す（S4d）
                     let _ = this.update(cx, |this, cx| {
-                        this.close_confirmed = true;
-                        this.ui.window = Some(rect_of(window.window_bounds()));
-                        this.save_ui_state_now(cx);
+                        if this.terminal.read(cx).busy_count(cx) > 0 {
+                            this.confirm_close_terminals(quit, window, cx);
+                        } else {
+                            this.finish_close(quit, window, cx);
+                        }
                     });
-                    if quit {
-                        cx.quit();
-                    } else {
-                        window.remove_window();
-                    }
                     true
                 })
         });
@@ -1120,6 +1138,11 @@ impl Workspace {
             }
         } else if self.files.read(cx).focus.contains_focused(window, cx) {
             let closed = self.files.update(cx, |f, cx| f.close_active(cx));
+            if closed {
+                return;
+            }
+        } else if self.terminal.read(cx).contains_focus(window, cx) {
+            let closed = self.terminal.update(cx, |t, cx| t.close_active(window, cx));
             if closed {
                 return;
             }
@@ -1783,9 +1806,68 @@ impl Workspace {
         }
     }
 
-    /// 閉じる・終了の前に確認が要るか（承認待ちの会話・保存していない編集）。
+    /// 閉じる・終了の前に確認が要るか（承認待ちの会話・保存していない編集・端末で動いているプロセス）。
     fn needs_close_confirm(&self, cx: &App) -> bool {
-        self.chat.read(cx).pending_approvals() > 0 || self.editor.read(cx).dirty_count() > 0
+        self.chat.read(cx).pending_approvals() > 0
+            || self.editor.read(cx).dirty_count() > 0
+            || self.terminal.read(cx).busy_count(cx) > 0
+    }
+
+    /// 保存していない編集を片付けた後の確認（承認待ち → 端末の順）。どれも無ければ閉じる。
+    fn confirm_close_rest(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.read(cx).pending_approvals() > 0 {
+            self.confirm_close_approvals(quit, window, cx);
+        } else if self.terminal.read(cx).busy_count(cx) > 0 {
+            self.confirm_close_terminals(quit, window, cx);
+        } else {
+            self.finish_close(quit, window, cx);
+        }
+    }
+
+    /// 端末でプロセスが動いているときの、閉じる・終了の確認（S4d）。
+    fn confirm_close_terminals(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let n = self.terminal.read(cx).busy_count(cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            if quit {
+                "Quit teraclaw?"
+            } else {
+                "Close the window?"
+            },
+            Some(&format!(
+                "{n} terminal{} still running a process. {} will terminate {}.",
+                if n == 1 { " is" } else { "s are" },
+                if quit {
+                    "Quitting"
+                } else {
+                    "Closing the window"
+                },
+                if n == 1 { "it" } else { "them" }
+            )),
+            &[
+                PromptButton::ok(if quit { "Quit" } else { "Close" }),
+                PromptButton::cancel("Cancel"),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(0) = answer.await {
+                let _ = this.update_in(cx, |this, window, cx| this.finish_close(quit, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// 確認を済ませて、窓を閉じる・終了する。
+    fn finish_close(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_confirmed = true;
+        self.ui.window = Some(rect_of(window.window_bounds()));
+        self.save_ui_state_now(cx);
+        if quit {
+            cx.quit();
+        } else {
+            window.remove_window();
+        }
     }
 
     /// 保存していない編集があるときの、閉じる・終了の確認（Save All / Don’t Save / Cancel）。
@@ -1828,22 +1910,80 @@ impl Workspace {
                 return;
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                // 編集は片付いた。承認待ちの会話があれば、続けてその確認を出す
-                if this.chat.read(cx).pending_approvals() > 0 {
-                    this.confirm_close_approvals(quit, window, cx);
-                    return;
-                }
-                this.close_confirmed = true;
-                this.ui.window = Some(rect_of(window.window_bounds()));
-                this.save_ui_state_now(cx);
-                if quit {
-                    cx.quit();
-                } else {
-                    window.remove_window();
-                }
+                // 編集は片付いた。承認待ちの会話・端末で動いているプロセスがあれば、続けて確認を出す
+                this.confirm_close_rest(quit, window, cx);
             });
         })
         .detach();
+    }
+
+    // ---- E ターミナル（S4d） ----
+
+    /// 新しい端末の起動フォルダ: F で選んでいるフォルダ → B で選んでいる会話のプロジェクトのフォルダ
+    /// → ホーム（Q20）。
+    fn terminal_start_dir(&self, cx: &App) -> PathBuf {
+        let files_root = self.files.read(cx).active_root();
+        let project = self.selected.as_ref().and_then(|key| {
+            self.stores
+                .projects
+                .project_of(&key.backend, &key.session_id)
+                .and_then(|p| self.stores.projects.project(p))
+                .map(|p| p.folder.clone())
+        });
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        teraclaw_terminal::start_dir(files_root.as_deref(), project.as_deref(), &home)
+    }
+
+    /// 新しい端末を開く。
+    pub(super) fn open_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = self.terminal_start_dir(cx);
+        self.terminal.update(cx, |t, cx| t.open(cwd, window, cx));
+    }
+
+    fn on_new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_terminal(window, cx);
+    }
+
+    /// 起動後の端末の自動の操作（`TERACLAW_UI_TERMINAL_*`。合成のキーではない）。
+    fn schedule_terminal_automation(
+        settings: &Settings,
+        tasks: &mut Vec<Task<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ts = settings.terminal.clone();
+        let focus_terminal = settings.files.focus.as_deref() == Some("terminal");
+        if ts.open == 0 && ts.input.is_none() && !focus_terminal {
+            return;
+        }
+        tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // F のフォルダのタブの復元を待ってから開く（起動フォルダを F に合わせるため）
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                for _ in 0..ts.open {
+                    this.open_terminal(window, cx);
+                }
+                if focus_terminal && let Some(v) = this.terminal.read(cx).active_view() {
+                    let f = v.read(cx).focus_handle().clone();
+                    window.focus(&f, cx);
+                }
+            });
+            let Some(text) = ts.input else { return };
+            cx.background_executor()
+                .timer(Duration::from_secs_f64(ts.input_after.max(0.0)))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(v) = this.terminal.read(cx).active_view()
+                    && let Some(s) = v.read(cx).session()
+                {
+                    s.write_text(&text);
+                }
+            });
+        }));
     }
 
     // ---- 境界のドラッグ ----
@@ -2121,11 +2261,13 @@ impl Render for Workspace {
                     .child(self.editor.clone()),
             )
             .child(self.h_splitter(Boundary::EditorTerminal, cx))
-            .child(v_flex().flex_1().min_h_0().child(placeholder(
-                "Terminal",
-                "Coming in a later version",
-                cx,
-            )));
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.terminal.clone()),
+            );
         let right = v_flex()
             .w(px(r.right))
             .flex_none()
@@ -2189,6 +2331,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_project_in_files))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_toggle_markdown))
+            .on_action(cx.listener(Self::on_new_terminal))
             .on_mouse_move(cx.listener(Self::drag_move))
             .on_mouse_up(
                 MouseButton::Left,

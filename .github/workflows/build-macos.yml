@@ -38,8 +38,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # 全体の試験は Actions で行う（手元は対象を絞った小さな確認だけ。public-repo-and-ci.md）。
+      # 端末（S4d）の試験は本物の PTY で /bin/sh を一時フォルダで起動する（利用者の環境は使わない）
       - name: テスト（GUI を含まないクレート）
         run: cargo test --workspace --exclude teraclaw-app --locked
+
+      # GUI のクレートの試験（GPUI の試験用の窓。画面は出ない）
+      - name: テスト（GUI のクレート）
+        run: cargo test -p teraclaw-app --locked
+
+      - name: clippy（全体、警告をエラーに）
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # bundle.sh がリリースビルド・アイコン・Info.plist・署名（証明書が無いので ad-hoc）まで行う
       - name: .app を組み立てる

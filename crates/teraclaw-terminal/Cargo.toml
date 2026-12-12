@@ -1,0 +1,23 @@
+[package]
+name = "teraclaw-terminal"
+description = "端末のコア（GUI・teraclaw 非依存。S4d）: PTY と端末の状態（alacritty_terminal）、描画用の行の写し、キー → バイト列、貼り付け、色、出力の取り扱いの方針"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# このクレートは teraclaw の他のクレート（core・editor・files 等）に依存しない（R-048: teranote でも
+# 使えるようにする）。tests/independence.rs で Cargo.toml を検査して守る。
+[dependencies]
+serde_json.workspace = true
+# 端末の中身（VT の解析・グリッド・スクロールバック・選択）と PTY（Unix は openpty、Windows は ConPTY）。
+# Apache-2.0。Zed の端末と同じ中身（Zed の terminal クレートは GPL-3.0 なので使わない・写さない）
+alacritty_terminal = "0.26.0"
+
+# 前面のプロセスの判定（tcgetpgrp）と、閉じるときのプロセスグループへの合図（安全なバインディング。
+# unsafe を書かない）。Cargo.lock に既にある版（alacritty_terminal・teraclaw-files も使う）
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "termios", "process"] }
+
+[lints]
+workspace = true

@@ -1,14 +1,15 @@
 # teraclaw 引き継ぎ書
 
-- 更新日: 2026-12-10（S4c 完了・v0.8.0 の時点。§1〜§3・§4・§8・§9 の S4c 関係を追記）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
+- 更新日: 2026-12-13（S4d の実装の時点で冒頭・§1・§3・§4 を追記。それ以前は 2026-12-10・S4c 完了・v0.8.0 の時点。§1〜§3・§4・§8・§9 の S4c 関係を追記）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
 - **S4c.1（2026-12-10、サブエージェントが実装。版上げ・commit・push・入れ替えは親が行う）**: WISHLIST の「プレビューモードがスクロールしない」を R-046 として修正済み（原因は `TextView` の要素側の `scrollable` の欠落。[S4c1-notes](docs/steps/S4c1-notes.md)）。変更は `editor.rs`・`teraclaw-app/Cargo.toml`（dev-dependency）・`Cargo.lock`（追加のみ）・PLAN・docs。版は v0.8.1 の候補。S4d とは混ぜていない。
-- 次にやること: **S4d（端末、v0.9.0）**。S4c の前面の窓での確認（[S4c-notes](docs/steps/S4c-notes.md) §5・§9）も残っている
-- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.4 以降が S4d・S4e）→ [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
+- **S4d（2026-12-13、サブエージェントが実装。版上げ・commit・push・CI・署名・入れ替えは親が行う。版は v0.9.0 の候補）**: E ターミナルを実装（[S4d-notes](docs/steps/S4d-notes.md)）。新しいクレート `crates/teraclaw-terminal`（`alacritty_terminal` 0.26.0）、画面は `terminal_view.rs`・`terminal_panel.rs`。WISHLIST の teranote の要望を R-048 として転記し、設計の制約（端末・エディタのコアと端末の画面を teraclaw の他の部分に依存させない。試験で検査）と S4f・Q24 に割り当てた。`build-macos.yml` に GUI のクレートの試験と全体の clippy を足した（Actions での実行は未確認）。**前面の窓での確認（vim・less・htop・claude・本物の IME）とアプリの計測は未実施**（S4d-notes §5・§7）
+- 次にやること: S4d の版上げ・CI・入れ替えと利用者の確認（親）。その後 **S4e（言語サーバー、v0.10.0）**。S4c の前面の窓での確認（[S4c-notes](docs/steps/S4c-notes.md) §5・§9）も残っている
+- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.5 が S4e）→ [S4d-notes](docs/steps/S4d-notes.md) → [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
 - 食い違ったら PLAN.md が優先。「現状」の項（プロセス・ディスク・負荷）は 2026-12-10 12:19〜12:22 JST の時点の値で、**再開時に必ず確かめ直す**
 
 ## 1. 現状（確認済みの事実）
 
-- リポジトリ: `ikotera/teraclaw`（非公開）、ローカル `~/Github/teraclaw`、`main`。このドキュメント更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
+- リポジトリ: `ikotera/teraclaw`（2026-12-12 以降は公開。MIT OR Apache-2.0。重いビルド・全体の試験は Actions の `build-macos.yml`）、ローカル `~/Github/teraclaw`、`main`。S4d の着手時の HEAD は `6686a52`（v0.8.1 の後、CI の追加）。2026-12-10 の更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
 - 完了: S0〜S4c（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分、S4c テーマ・自動保存・Markdown・ファイル操作・⌘P）。S4c の版上げ・commit・push・`/Applications` の入れ替えは、実装したサブエージェントではなく指揮役が行う（この文書の更新時点では未実施。`git log` で確かめる）
 - 入れ替え済み: `/Applications/teraclaw.app` と `~/.local/bin/teraclaw-cli` は v0.7.0（GUI 約 33.9 MB、CLI 1.7 MB）
 - 12:19〜12:22 の Mac: ディスク空き 16〜17 GB。負荷（load average）は 12:22 に 39 と高かった（他のセッションのビルド等の可能性。未調査）。zeroclaw gateway は `pgrep` で見えなかった
@@ -34,13 +35,14 @@
 
 ## 3. 実装の地図
 
-- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。S4c で `teraclaw-mac`（ゴミ箱）を足し、`members`・`default-members` の両方に入れた。計画にある `teraclaw-terminal`（S4d）・`teraclaw-hermes` はまだ無い
+- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。S4c で `teraclaw-mac`（ゴミ箱）、S4d で `teraclaw-terminal`（端末のコア）を足し、`members`・`default-members` の両方に入れた。計画にある `teraclaw-hermes` はまだ無い
 - 主なもの（詳細は各ステップの記録）:
   - `teraclaw-core`: モデル、共通の窓口 `Backend`、状態機械、集計、認証情報の保管の trait（`keyring` 3.6.3）、`SecretString`
   - `teraclaw-zeroclaw`: gateway の REST・WebSocket・ペアリング（同期の `ureq`＋`tungstenite`）
   - `teraclaw-files`: 木の状態、フォルダのタブ、`.gitignore`、`git.rs`（git の読み取り）、`watch.rs`（監視の範囲）、`ops.rs`（ファイル操作と取り消し、記録は `file-ops/journal.jsonl`）、`fuzzy.rs`・`scan.rs`（⌘P）
   - `teraclaw-editor`: 読み込みの判定、安全な保存、保存の記録と取り消し（`history.rs`）、`hunks.rs`（塊の取り消し）、`theme.rs`・`config.rs`（`settings.json` の `editor`）・`autosave.rs`・`markdown.rs`
   - `teraclaw-mac`: ゴミ箱（`NSFileManager`）
+  - `teraclaw-terminal`（S4d）: PTY・端末の状態（alacritty_terminal）・描画用の写し・キー → バイト列・貼り付け・配色・出力によるホストの操作をしない方針。teraclaw の他のクレートに依存させない（R-048。`tests/independence.rs`）。本物の PTY の試験は `/bin/sh` を一時フォルダで起動する。画面は `teraclaw-app` の `terminal_view.rs`（GPUI Kit と `teraclaw-terminal` だけに依存）と `terminal_panel.rs`
   - `teraclaw-app`: `src/app/` に `chat`・`editor`・`diff_view`・`files`・`sessions`・`workspace`・`watcher`・`gateway_auth`・`settings`（確認用の環境変数の一覧）など
 - ファイルの木・安全な保存・履歴・差分・監視は**既存実装を読んで再利用する**（作り直さない）。S4c のファイル操作・自動保存は S4a の `save`（`SaveMode`、記録の種類）を通す
 - file-classifier（`../file-classifier`、MIT、利用者のリポジトリ）は木の状態・記録・`run_git`・パニックの記録を流用済みで、今後も使える。ただし GPUI の版が違う（file-classifier は `gpui 0.2`、teraclaw は `gpui-pre 0.3.16`）ので画面の部品は丸ごとコピーせず、Kit に同じ部品があればそちらを優先する（S4-plan §4.1）
@@ -60,7 +62,14 @@ scripts/bump_version.sh minor               # 版を上げて commit・タグ（
 python3 -I scripts/s4a_check.py flows       # shots / measure もある
 python3 -I scripts/s4b_check.py flows       # shots / measure もある（実際の usage はスクリプトで確認）
 python3 -I scripts/s4c_check.py flows       # shots <出力先> / measure もある
+cargo test -p teraclaw-terminal             # 端末のコア（本物の PTY の往復を含む。/bin/sh・一時フォルダ）
+cargo test -p teraclaw-terminal --test pty_roundtrip -- --ignored --nocapture measure   # 端末のコアの計測
+# 端末を開いた状態で起動（利用者のシェルの設定を読ませない確認用）
+TERACLAW_DEMO=1 TERACLAW_TERMINAL_SHELL=/bin/sh TERACLAW_UI_TERMINAL_OPEN=1 target/release/teraclaw
 ```
+
+- 手元は対象を絞った試験だけ（`-p` を付ける）。全体の試験・リリースビルド・`.app` は Actions（`build-macos.yml`）。`cargo fmt -p teraclaw-app` は触っていない `editor.rs` まで整形するので使わない（ファイルを指定して `rustfmt --edition 2024`。`mod.rs` を指定すると子のモジュールまで整形される）
+- 最新の検証（S4d、2026-12-13、サブエージェント）: `cargo test -p teraclaw-terminal` 43 件（3 回連続）、`cargo test -p teraclaw-app` 41 件、clippy は `-D warnings` で GUI のクレート・既定の対象とも警告 0。全体の `cargo test` は手元で流していない（Actions）
 
 - 最新の検証（S4c。親のレビューで保留の後、実装したサブエージェントが 2026-12-10 15 時台に実行。指揮役の流し直しは未）: `cargo test` 235 件＋`cargo test -p teraclaw-app` 29 件＝264 件が通過（ignored 1）、clippy は両方とも警告 0、`s4c_check.py flows` 全件 ok
 - その前の検証（S4b。親が 2026-12-10 に再実行）: `cargo test` 190 件＋`cargo test -p teraclaw-app` 25 件＝215 件が通過、clippy は両方とも警告 0。画面は親が確認した。**クリック・キーの実操作は未確認**（S4b-notes §9 に利用者に試してもらう手順がある）

@@ -8,6 +8,7 @@ members = [
     "crates/teraclaw-files",
     "crates/teraclaw-editor",
     "crates/teraclaw-mac",
+    "crates/teraclaw-terminal",
     "crates/teraclaw-app",
 ]
 # GUI を含まないクレートだけを既定のビルド・テスト対象にする（cargo test を速く保つ）
@@ -18,11 +19,12 @@ default-members = [
     "crates/teraclaw-files",
     "crates/teraclaw-editor",
     "crates/teraclaw-mac",
+    "crates/teraclaw-terminal",
 ]
 
 [workspace.package]
 # 版の唯一の正本。scripts/bump_version.sh で上げる（versioning.md）
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
