@@ -689,3 +689,4 @@ S0 の記録（docs/s0/zeroclaw/notes.md §5）で分かった。フォークの
 | 2026-12-08 | 名前を teraclaw に（リポジトリ改名）。gateway は ZeroClaw のフォークを優先（Q11 決定）、スキルは teraclaw 専用で持ち出し可能に（Q13、R-007 を見送り・R-016 で改訂） |
 | 2026-12-08 | gateway を置き換え・併用できる作りを明記（§1.2・§4.1・§6・§8.2・§8.5）。最初に優先する gateway を未決に（§9.2 Q11）、置き換えの判断の条件を追加（Q12）、旧 Q9 を Q12 に統合。版は上げない |
 | 2026-12-08 | 初版作成 |
+| 2026-12-12 | macOS 用の GitHub Actions ビルド（`.github/workflows/build-macos.yml`）を追加。`scripts/bundle.sh` を Actions 上で実行して .app を zip で上げる（ad-hoc 署名。アプリの動作は変えていないので版は上げない） |

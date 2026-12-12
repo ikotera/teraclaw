@@ -1,0 +1,58 @@
+# macOS 用 .app を Actions 上でビルドして成果物（zip）として上げる。
+# 手元の Mac ではビルドしない方針（scripts/bundle.sh は Actions から呼ぶ。手順: dotfiles の public-repo-and-ci.md）。
+name: build-macos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE*"
+      - ".gitignore"
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  APP_teraclaw: "teraclaw"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml があればそれに従う（rustup が必要な版を入れる）
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: テスト（GUI を含まないクレート）
+        run: cargo test --workspace --exclude teraclaw-app --locked
+
+      # bundle.sh がリリースビルド・アイコン・Info.plist・署名（証明書が無いので ad-hoc）まで行う
+      - name: .app を組み立てる
+        run: scripts/bundle.sh
+
+      - name: zip にする
+        run: |
+          mkdir -p out
+          ditto -c -k --sequesterRsrc --keepParent "dist/${APP_teraclaw}.app" "out/${APP_teraclaw}.app.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_teraclaw }}-macos-arm64-${{ github.sha }}
+          path: out/*
+          retention-days: 7
+          if-no-files-found: error
