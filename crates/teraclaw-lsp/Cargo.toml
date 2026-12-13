@@ -1,0 +1,20 @@
+[package]
+name = "teraclaw-lsp"
+description = "teraclaw の言語サーバーのクライアントのコア（GUI・teraclaw 非依存）: Content-Length の枠組み、要求と応答の対応・時間の上限、サーバーの起動と状態、文字の位置の変換、同時に動かす数と使われないときの停止"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# LSP の型。GPUI Kit が同じ版を使っている（Cargo.lock に既にある。アプリでは 1 つにまとまる）
+lsp-types = "=0.97.0"
+
+# 止めるときに、サーバーが起動した子のプロセス（tsserver・cargo 等）もまとめて止める（プロセスグループ）。
+# 端末のクレートが既に使っている版。unsafe を使わない安全なバインディング
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+
+[lints]
+workspace = true
