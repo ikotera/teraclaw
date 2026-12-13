@@ -18,6 +18,8 @@ teraclaw-editor = { path = "../teraclaw-editor" }
 teraclaw-mac = { path = "../teraclaw-mac" }
 # E ターミナル（S4d）。GUI・teraclaw 非依存のコア
 teraclaw-terminal = { path = "../teraclaw-terminal" }
+# 言語サーバー（S4e）。GUI・teraclaw 非依存のコア
+teraclaw-lsp = { path = "../teraclaw-lsp" }
 serde_json.workspace = true
 # 構文の色分けの言語（S4a。JSON は tree-sitter の基本に入っている）。増分は docs/steps/S4a-notes.md
 gpui-kit = { version = "=0.13.0", features = [
@@ -35,6 +37,10 @@ gpui-kit = { version = "=0.13.0", features = [
     "tree-sitter-diff",
     "tree-sitter-make",
 ] }
+# MATLAB の色分け（S4e）。文法（MIT、C の生成コード）と、Kit が使う版の tree-sitter（Cargo.lock に既にある）。
+# 言語の登録に `tree_sitter::Language` が要る
+tree-sitter = "0.27"
+tree-sitter-matlab = "=1.3.4"
 # ファイルの監視（S4b。再帰しない監視だけを使う）。gpui-component が既に依存している版（CC0-1.0）。
 # 足してもビルドは増えない
 notify = "9.0.0"

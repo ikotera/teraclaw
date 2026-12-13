@@ -12,6 +12,8 @@ pub mod editor_theme;
 pub mod file_finder;
 pub mod files;
 mod gateway_auth;
+pub mod languages;
+pub mod lsp_bridge;
 pub mod sessions;
 pub mod settings;
 pub mod terminal_panel;
@@ -388,6 +390,8 @@ pub fn run(started: Instant) {
         .with_assets(crate::assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            // MATLAB の色分け（S4e。Kit に無い言語）
+            languages::register_extra_languages();
             let mut theme_warnings = editor_theme::install(&theme_pair, cx);
             // 端末の配色（S4d）: 同じテーマの `terminal.ansi.*`。無いキーは既定の色
             cx.set_global(terminal_palettes(&theme_pair));

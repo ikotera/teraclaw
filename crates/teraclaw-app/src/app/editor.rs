@@ -34,6 +34,7 @@ use teraclaw_editor::{
 use super::chrome::{TAB_H, TEXT, TEXT_SMALL};
 use super::diff_view::{DiffView, DiffViewEvent};
 use super::editor_theme::EditorStyle;
+use super::lsp_bridge::{ALLOW_RISK, LspAction, LspHub, LspHubEvent, LspStatusLabel};
 
 /// D から窓全体への知らせ。
 #[derive(Clone, Debug)]
@@ -139,6 +140,8 @@ pub struct EditorStatus {
     pub line_ending: &'static str,
     pub language: &'static str,
     pub read_only: bool,
+    /// 言語サーバー（S4e）。対象外の言語・切ってあるときは `None`。
+    pub lsp: Option<LspStatusLabel>,
 }
 
 /// 起動時の自動の操作（`TERACLAW_UI_EDITOR_CURSOR`・`_INSERT`）。最初に読み込みが終わった選択中のタブに当てる。
@@ -172,6 +175,8 @@ pub struct EditorPanel {
     autosave: AutosaveMode,
     /// 字体の結果（行の高さ）を 1 回だけ記録したか。
     style_logged: bool,
+    /// 言語サーバー（S4e。補完・診断）。
+    lsp: Option<Entity<LspHub>>,
     _subs: Vec<Subscription>,
 }
 
@@ -235,7 +240,59 @@ impl EditorPanel {
             style: EditorStyle::default(),
             autosave: AutosaveMode::default(),
             style_logged: false,
+            lsp: None,
             _subs: subs,
+        }
+    }
+
+    /// 言語サーバーをつなぐ（S4e）。知らせは窓の帯へ、状態の変化は G の描き直しへ。
+    pub fn set_lsp(&mut self, hub: Entity<LspHub>, cx: &mut Context<Self>) {
+        let sub = cx.subscribe(&hub, |_, _, ev: &LspHubEvent, cx| match ev {
+            LspHubEvent::Notice(m) => cx.emit(EditorEvent::Notice(m.clone())),
+            LspHubEvent::StatusChanged => cx.notify(),
+        });
+        self._subs.push(sub);
+        self.lsp = Some(hub);
+    }
+
+    pub fn lsp(&self) -> Option<&Entity<LspHub>> {
+        self.lsp.as_ref()
+    }
+
+    /// G の言語サーバーの表記を押したとき: 起動し直す、または許可していないフォルダなら、対象の
+    /// フォルダと危険を示して確認し、アプリを終えるまで許可する。
+    pub fn language_server_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(hub), Some(path)) = (self.lsp.clone(), self.active_tab().map(|t| t.path.clone()))
+        else {
+            return;
+        };
+        let action = hub.read(cx).label_for(&path).map(|l| l.action);
+        match action {
+            Some(LspAction::Restart) => hub.update(cx, |h, cx| h.restart_for(&path, cx)),
+            Some(LspAction::Allow { folder, kind }) => {
+                let name = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| folder.display().to_string());
+                let detail = format!("{}\n\n{ALLOW_RISK}", folder.display());
+                let answer = window.prompt(
+                    PromptLevel::Warning,
+                    &format!("Allow language servers in “{name}”? ({kind} and other languages)"),
+                    Some(&detail),
+                    &[
+                        PromptButton::ok("Allow Until Quit"),
+                        PromptButton::cancel("Cancel"),
+                    ],
+                    cx,
+                );
+                cx.spawn_in(window, async move |_, cx| {
+                    if let Ok(0) = answer.await {
+                        let _ = hub.update(cx, |h, cx| h.allow_folder(&folder, cx));
+                    }
+                })
+                .detach();
+            }
+            Some(LspAction::None) | None => {}
         }
     }
 
@@ -290,12 +347,17 @@ impl EditorPanel {
         let tab = self.active_tab()?;
         let state = tab.state.as_ref()?;
         let pos = state.read(cx).cursor_position();
+        let lsp = self
+            .lsp
+            .as_ref()
+            .and_then(|h| h.read(cx).label_for(&tab.path));
         Some(EditorStatus {
             line: pos.line + 1,
             column: pos.character + 1,
             line_ending: tab.format.line_ending.label(),
             language: tab.language.label,
             read_only: tab.read_only.is_some(),
+            lsp,
         })
     }
 
@@ -640,6 +702,12 @@ impl EditorPanel {
         tab.read_only = opened.read_only;
         tab.lines = lines;
         tab._subs = vec![sub_change, sub_observe, sub_blur];
+        // 言語サーバー（S4e）: 書けるタブだけ（読み取り専用・UTF-8 でないものは渡さない）
+        let attach = tab.read_only.is_none().then(|| tab.path.clone());
+        if let (Some(path), Some(hub)) = (attach, self.lsp.clone()) {
+            hub.update(cx, |h, cx| h.attach(&path, &state, cx));
+        }
+        let Some(tab) = self.tab_mut(uid) else { return };
         if log {
             stat(&format!(
                 "editor_open result=ok lines={lines} bytes={bytes} read_ms={read_ms:.1} create_ms={create_ms:.1} line_ending={} read_only={}",
@@ -813,7 +881,12 @@ impl EditorPanel {
             return;
         };
         let had_focus = self.contains_focus(window, cx);
-        self.tabs.remove(i);
+        let removed = self.tabs.remove(i);
+        if removed.state.is_some()
+            && let Some(hub) = self.lsp.clone()
+        {
+            hub.update(cx, |h, cx| h.detach(&removed.path, cx));
+        }
         self.active = match self.active {
             _ if self.tabs.is_empty() => None,
             Some(a) if a > i => Some(a - 1),
@@ -948,6 +1021,13 @@ impl EditorPanel {
         let name = tab.name();
         let ok = match result {
             Ok(saved) => {
+                let path = tab.path.clone();
+                if let Some(hub) = self.lsp.clone() {
+                    hub.update(cx, |h, cx| h.saved(&path, cx));
+                }
+                let Some(tab) = self.tab_mut(uid) else {
+                    return false;
+                };
                 tab.baseline = Some(saved.baseline);
                 tab.dirty = tab
                     .state
@@ -1095,6 +1175,11 @@ impl EditorPanel {
         }
         if self.log {
             stat(&format!("editor_reload lines={}", o.lines));
+        }
+        if let Some(hub) = self.lsp.clone()
+            && let Some(path) = self.tab(uid).map(|t| t.path.clone())
+        {
+            hub.update(cx, |h, cx| h.text_replaced(&path, cx));
         }
         let Some(tab) = self.tab_mut(uid) else { return };
         tab.saved = saved;
@@ -1299,6 +1384,17 @@ impl EditorPanel {
     }
 
     /// 選んでいるタブのカーソルの位置に文字を入れる（試験用。Kit の `insert` で、合成のキーではない）。
+    /// 選んでいるタブのカーソルの位置で補完を求める（S4e の確認用。Kit の ShowCompletions と同じ）。
+    pub fn show_completions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = self.active_state() {
+            state.update(cx, |s, cx| s.show_completions(window, cx));
+            if !window.is_window_active() {
+                self.refocus = true;
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(state) = self.active_state() {
             state.update(cx, |s, cx| s.insert(text.to_owned(), window, cx));
@@ -1329,6 +1425,11 @@ impl EditorPanel {
                 continue;
             }
             if let Some(p) = teraclaw_files::ops::rebase(&t.path, from, to) {
+                if let Some(hub) = self.lsp.clone() {
+                    let old = t.path.clone();
+                    let new = p.clone();
+                    hub.update(cx, |h, cx| h.renamed(&old, &new, cx));
+                }
                 t.path = p;
                 changed = true;
             }

@@ -10,6 +10,7 @@ use teraclaw_core::listing::ListFacet;
 use teraclaw_core::state::SessionState;
 
 use super::SetFacet;
+use super::lsp_bridge::LspAction;
 use super::workspace::Workspace;
 use crate::assets;
 use crate::data::Conn;
@@ -356,6 +357,37 @@ impl Workspace {
                         )
                         .child(div().flex_none().child(st.line_ending))
                         .child(div().flex_none().child(st.language))
+                        // 言語サーバー（S4e）: 名前と状態。未導入・落ちた・許可していないときは注意の色で、押すと起動し直す・許可の確認
+                        .when_some(st.lsp, |d, l| {
+                            let color = if l.problem {
+                                t.warning
+                            } else {
+                                t.muted_foreground
+                            };
+                            let tip = l.tooltip.clone();
+                            d.child(
+                                div()
+                                    .id("lsp-status")
+                                    .flex_none()
+                                    .max_w(px(220.))
+                                    .truncate()
+                                    .text_color(color)
+                                    .child(l.text)
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .when(l.action != LspAction::None, |d| {
+                                        d.cursor_pointer().on_click(cx.listener(
+                                            |this, _, window, cx| {
+                                                this.editor.update(cx, |e, cx| {
+                                                    e.language_server_clicked(window, cx)
+                                                });
+                                            },
+                                        ))
+                                    }),
+                            )
+                        })
                         .when(st.read_only, |d| {
                             d.child(div().flex_none().child("Read-only"))
                         })

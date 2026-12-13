@@ -61,6 +61,17 @@ pub struct Stores {
     pub warnings: Vec<String>,
     /// エディタの設定（`settings.json` の `editor`。S4c）。
     pub editor: teraclaw_editor::EditorConfig,
+    /// 言語サーバーの設定（`settings.json` の `lsp`。S4e）。
+    pub lsp: teraclaw_lsp::LspConfig,
+}
+
+/// `settings.json` の `lsp` の節を読む（読めない JSON はエディタの設定の側が知らせるので、ここは既定）。
+fn load_lsp_config(dir: &Path) -> teraclaw_lsp::LspConfig {
+    std::fs::read_to_string(dir.join(teraclaw_editor::config::SETTINGS_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| teraclaw_lsp::LspConfig::from_settings(&v))
+        .unwrap_or_default()
 }
 
 impl Stores {
@@ -72,6 +83,7 @@ impl Stores {
             .as_deref()
             .map(teraclaw_editor::EditorConfig::load)
             .unwrap_or_default();
+        let lsp = dir.as_deref().map(load_lsp_config).unwrap_or_default();
         if let Some(d) = demo {
             let mut archive = ArchiveStore::in_memory();
             if settings.demo_archived > 0
@@ -89,6 +101,7 @@ impl Stores {
                 persist_archive: false,
                 warnings: Vec::new(),
                 editor,
+                lsp,
             };
         }
         let mut warnings = Vec::new();
@@ -117,6 +130,7 @@ impl Stores {
             persist_archive,
             warnings,
             editor,
+            lsp,
         }
     }
 }
@@ -302,6 +316,10 @@ impl Workspace {
         }));
         subs.push(cx.on_app_quit(|this, cx| {
             this.save_ui_state_now(cx);
+            // 言語サーバーを止める（shutdown → exit。残ったものはプロセスグループごと止める）
+            if let Some(hub) = this.editor.read(cx).lsp().cloned() {
+                hub.update(cx, |h, _| h.shutdown());
+            }
             async {}
         }));
         let entity = cx.entity().downgrade();
@@ -371,6 +389,14 @@ impl Workspace {
                 stores.editor.autosave,
             );
         });
+        // 言語サーバー（S4e）: 最初にその言語のファイルを開いたときに起動する（ここでは何も起動しない）
+        let mut lsp_config = stores.lsp.clone();
+        if settings.lsp_off {
+            lsp_config.enabled = false;
+        }
+        let lsp_hub =
+            cx.new(|cx| super::lsp_bridge::LspHub::new(lsp_config, None, fs.log, true, cx));
+        editor.update(cx, |e, cx| e.set_lsp(lsp_hub.clone(), cx));
         // 木のファイル操作（S4c）: ゴミ箱（試験は TERACLAW_TRASH_DIR のフォルダ）と記録の場所
         let trash: Arc<dyn teraclaw_files::ops::Trash> = match &fs.trash_dir {
             Some(d) => Arc::new(teraclaw_files::ops::FolderTrash {
@@ -482,6 +508,7 @@ impl Workspace {
             .warnings
             .iter()
             .chain(&stores.editor.warnings)
+            .chain(&stores.lsp.warnings)
             .chain(&theme_warnings)
         {
             eprintln!("teraclaw: {w}");
@@ -495,6 +522,7 @@ impl Workspace {
                     .editor
                     .warnings
                     .first()
+                    .or(stores.lsp.warnings.first())
                     .or(theme_warnings.first())
                     .map(|w| SharedString::from(w.clone()))
             });
@@ -1628,6 +1656,15 @@ impl Workspace {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.editor
                         .update(cx, |e, cx| e.type_text(&text, window, cx))
+                });
+            }));
+        }
+        if let Some(t) = fs.complete_after {
+            tasks.push(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(after(t)).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.editor
+                        .update(cx, |e, cx| e.show_completions(window, cx))
                 });
             }));
         }

@@ -82,6 +82,8 @@
 //! - `TERACLAW_UI_EDITOR_BLUR_AFTER=秒,秒,…` : その秒数ごとに、エディタにフォーカスを置いてから外す
 //!   （ほかの区画を押したのと同じ。自動保存の「フォーカスが外れたら」の確認）
 //! - `TERACLAW_UI_EDITOR_DEACTIVATE_AFTER=秒,秒,…` : その秒数ごとに、窓が裏に回ったときの自動保存を行う
+//! - `TERACLAW_UI_EDITOR_COMPLETE_AFTER=秒` : その秒数の後に、選んだタブのカーソルの位置で補完を求める（S4e。
+//!   結果の数は `TERACLAW_EDITOR_LOG=1` の `lsp_completion` に出る）
 //! - `TERACLAW_UI_EDITOR_TYPE=文`・`_TYPE_AFTER=秒`（`|` で区切ると、`_TYPE_EVERY` 秒ごとに順に入れる）:
 //!   選んだタブのカーソルの位置に文字を入れる（Kit の `insert`。合成のキーではない）
 //! - `TERACLAW_UI_MD_TOGGLE_AFTER=秒,秒,…` : その秒数ごとに ⌘⇧V（ソース ⇄ プレビュー）を行う
@@ -102,6 +104,7 @@
 //! - `TERACLAW_UI_FOCUS=terminal` : 起動後に端末へフォーカスを置く
 //!
 //! 計測:
+//! - `TERACLAW_LSP=0`         : 言語サーバー（補完・診断。S4e）を使わない（設定ファイルの `lsp.enabled` より優先）
 //! - `TERACLAW_MEASURE=1`、`TERACLAW_LAUNCH_NS` : 初回描画までの時間を標準エラーに `TERACLAW_STAT` で出す
 //! - `TERACLAW_UI_AUTOSCROLL=秒` : その秒数の後に B の一覧を自動でスクロールし、フレームの間隔と
 //!   1 フレームの CPU の仕事を記録する（`TERACLAW_RUN_SECS` 秒、既定 8）
@@ -144,6 +147,8 @@ pub struct Settings {
     pub chat: ChatSettings,
     pub files: FilesSettings,
     pub terminal: TerminalSettings,
+    /// 言語サーバーを使わない（`TERACLAW_LSP=0`。S4e）。
+    pub lsp_off: bool,
 }
 
 /// E ターミナルの初期状態と自動の操作（S4d）。
@@ -210,6 +215,8 @@ pub struct FilesSettings {
     pub appearance_switch_after: f64,
     pub blur_after: Vec<f64>,
     pub deactivate_after: Vec<f64>,
+    /// その秒数の後に、選んだタブのカーソルの位置で補完を求める（S4e。`TERACLAW_UI_EDITOR_COMPLETE_AFTER`）。
+    pub complete_after: Option<f64>,
     pub type_text: Vec<String>,
     pub type_after: f64,
     pub type_every: f64,
@@ -280,6 +287,7 @@ impl FilesSettings {
             appearance_switch_after: parse("TERACLAW_UI_APPEARANCE_SWITCH_AFTER").unwrap_or(3.0),
             blur_after: secs_list("TERACLAW_UI_EDITOR_BLUR_AFTER"),
             deactivate_after: secs_list("TERACLAW_UI_EDITOR_DEACTIVATE_AFTER"),
+            complete_after: parse("TERACLAW_UI_EDITOR_COMPLETE_AFTER"),
             type_text: std::env::var("TERACLAW_UI_EDITOR_TYPE")
                 .ok()
                 .filter(|v| !v.is_empty())
@@ -415,6 +423,7 @@ impl Settings {
             chat: ChatSettings::from_env(),
             files: FilesSettings::from_env(),
             terminal: TerminalSettings::from_env(),
+            lsp_off: var("TERACLAW_LSP").is_some_and(|v| v == "0"),
         }
     }
 
