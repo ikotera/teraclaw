@@ -7331,7 +7331,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-app"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "gpui-kit",
  "notify",
@@ -7350,7 +7350,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "rpassword",
  "serde",
@@ -7361,7 +7361,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-editor"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7380,7 +7380,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-editor-ui"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "gpui-kit",
  "serde_json",
@@ -7394,7 +7394,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-files"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "rustix",
  "serde",
@@ -7403,7 +7403,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-lsp"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lsp-types",
  "rustix",
@@ -7412,7 +7412,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-mac"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "objc2-foundation 0.3.2",
  "teraclaw-files",
@@ -7420,7 +7420,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-terminal"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "alacritty_terminal",
  "rustix",
@@ -7429,7 +7429,7 @@ dependencies = [
 
 [[package]]
 name = "teraclaw-zeroclaw"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "keyring",
  "serde",
