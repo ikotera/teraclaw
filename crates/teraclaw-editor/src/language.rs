@@ -2,6 +2,8 @@
 //!
 //! GPUI Kit は機能（`tree-sitter-<言語>`）を有効にした言語だけを色分けする。ここでは名前を
 //! 決めるだけで、有効にした言語の一覧はアプリの Cargo.toml にある（docs/steps/S4a-notes.md）。
+//! MATLAB は Kit に無いので、アプリが `tree-sitter-matlab` の文法と [`MATLAB_HIGHLIGHTS`] を
+//! Kit の言語の登録簿に足す（S4e）。
 
 use std::path::Path;
 
@@ -54,7 +56,7 @@ const BY_EXT: &[(&str, &str, &str)] = &[
     ("cpp", "cpp", "C++"),
     ("go", "go", "Go"),
     ("swift", "swift", "Swift"),
-    ("m", "text", "MATLAB"),
+    ("m", "matlab", "MATLAB"),
     ("txt", "text", "Plain Text"),
 ];
 
@@ -67,6 +69,9 @@ const BY_NAME: &[(&str, &str, &str)] = &[
     (".zshrc", "bash", "Shell Script"),
     (".profile", "bash", "Shell Script"),
 ];
+
+/// MATLAB の色分けの規則（tree-sitter の問い合わせ。文法は tree-sitter-matlab 1.3.4。S4e）。
+pub const MATLAB_HIGHLIGHTS: &str = include_str!("matlab_highlights.scm");
 
 /// パスから言語を決める（分からなければ [`PLAIN`]）。
 pub fn language_for(path: &Path) -> Language {
@@ -101,5 +106,7 @@ mod tests {
         assert_eq!(language_for(Path::new("メモ.md")).id, "markdown");
         assert_eq!(language_for(Path::new("noext")), PLAIN);
         assert_eq!(language_for(Path::new("a.unknown")), PLAIN);
+        assert_eq!(language_for(Path::new("solver.m")).id, "matlab");
+        assert_eq!(language_for(Path::new("solver.m")).label, "MATLAB");
     }
 }

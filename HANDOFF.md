@@ -1,17 +1,18 @@
 # teraclaw 引き継ぎ書
 
-- 更新日: 2026-12-13（S4d の実装の時点で冒頭・§1・§3・§4 を追記。それ以前は 2026-12-10・S4c 完了・v0.8.0 の時点。§1〜§3・§4・§8・§9 の S4c 関係を追記）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
+- 更新日: 2026-12-13（S4e の実装の時点で冒頭・§1・§3・§4 を更新。S4d の実装の時点、2026-12-10・S4c 完了の時点の追記を含む）。2026-12-08 版（計画だけの時期）は全面的に置き換えた
 - **S4c.1（2026-12-10、サブエージェントが実装。版上げ・commit・push・入れ替えは親が行う）**: WISHLIST の「プレビューモードがスクロールしない」を R-046 として修正済み（原因は `TextView` の要素側の `scrollable` の欠落。[S4c1-notes](docs/steps/S4c1-notes.md)）。変更は `editor.rs`・`teraclaw-app/Cargo.toml`（dev-dependency）・`Cargo.lock`（追加のみ）・PLAN・docs。版は v0.8.1 の候補。S4d とは混ぜていない。
-- **S4d（2026-12-13、サブエージェントが実装。版上げ・commit・push・CI・署名・入れ替えは親が行う。版は v0.9.0 の候補）**: E ターミナルを実装（[S4d-notes](docs/steps/S4d-notes.md)）。新しいクレート `crates/teraclaw-terminal`（`alacritty_terminal` 0.26.0）、画面は `terminal_view.rs`・`terminal_panel.rs`。WISHLIST の teranote の要望を R-048 として転記し、設計の制約（端末・エディタのコアと端末の画面を teraclaw の他の部分に依存させない。試験で検査）と S4f・Q24 に割り当てた。`build-macos.yml` に GUI のクレートの試験と全体の clippy を足した（Actions での実行は未確認）。**前面の窓での確認（vim・less・htop・claude・本物の IME）とアプリの計測は未実施**（S4d-notes §5・§7）
-- 次にやること: S4d の版上げ・CI・入れ替えと利用者の確認（親）。その後 **S4e（言語サーバー、v0.10.0）**。S4c の前面の窓での確認（[S4c-notes](docs/steps/S4c-notes.md) §5・§9）も残っている
-- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md)（§3.5 が S4e）→ [S4d-notes](docs/steps/S4d-notes.md) → [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
+- **S4d（2026-12-13、完了・v0.9.0）**: commit `b30f24d`。GitHub Actions の実行 48999090934 で全試験に合格し、署名を確かめ直して `/Applications` へ配備済み（親の確認）。E ターミナルを実装（[S4d-notes](docs/steps/S4d-notes.md)）。新しいクレート `crates/teraclaw-terminal`（`alacritty_terminal` 0.26.0）、画面は `terminal_view.rs`・`terminal_panel.rs`。WISHLIST の teranote の要望を R-048 として転記し、設計の制約（端末・エディタのコアと端末の画面を teraclaw の他の部分に依存させない。試験で検査）と S4f・Q24 に割り当てた。`build-macos.yml` に GUI のクレートの試験と全体の clippy を足した（上の実行で通過）。**前面の窓での確認（vim・less・htop・claude・本物の IME）とアプリの計測は未実施**（S4d-notes §5・§7）
+- **S4e（2026-12-13、サブエージェントが実装。版上げ・commit・push・CI・署名・入れ替えは親が行う。版は v0.10.0 の候補）**: 言語サーバーによる補完・診断と MATLAB の色分け（[S4e-notes](docs/steps/S4e-notes.md)）。新しいクレート `crates/teraclaw-lsp`（自作のクライアント。スレッドと同期の入出力、`lsp-types` 0.97）、接続は `teraclaw-app` の `lsp_bridge.rs`、MATLAB は `languages.rs`（`tree-sitter-matlab` 1.3.4）と `teraclaw-editor/src/matlab_highlights.scm`。導入済みの rust-analyzer・basedpyright・vtsls（いずれも Zed の導入分を読むだけで使う）で 4 言語の補完・診断を確かめた。**公開前の安全確認で、許可していないフォルダでは言語サーバーを起動しないようにした**（Q25 決定。G の「… language server blocked」を押し、フォルダと危険の確認の上でアプリを終えるまで許可。全言語・全経路で起動の前と起動の直前に判定、境界は実体のパス。許可していなくても編集と MATLAB の色分けは使える。teraclaw は通信を遮断せず隔離もしない。S4e-notes §2.2）。**clippy・全体の試験・リリースビルドは手元で流していない（Actions で確かめる）。前面の窓での確認、アプリの計測、ワークスペースの信頼の仕組み（Q25）は未実施**（S4e-notes §6）
+- 次にやること: S4e の版上げ・CI（clippy `-D warnings` を含む）・入れ替えと利用者の確認（親。手順は S4e-notes §7）。その後 S4f の時期・粒度の確認（Q24）と S5。S4c・S4d・S4e の前面の窓での確認（各 notes）も残っている
+- 読み順: この文書 → [PLAN.md](PLAN.md)（唯一の正本）→ [WISHLIST.md](WISHLIST.md) → [S4e-notes](docs/steps/S4e-notes.md) → [docs/steps/S4-plan.md](docs/steps/S4-plan.md) → [S4d-notes](docs/steps/S4d-notes.md) → [S4c-notes](docs/steps/S4c-notes.md)・[S4b-notes](docs/steps/S4b-notes.md)・[S4a-notes](docs/steps/S4a-notes.md)（実装済みの部品）。必要に応じて [S3-notes](docs/steps/S3-notes.md)
 - 食い違ったら PLAN.md が優先。「現状」の項（プロセス・ディスク・負荷）は 2026-12-10 12:19〜12:22 JST の時点の値で、**再開時に必ず確かめ直す**
 
 ## 1. 現状（確認済みの事実）
 
-- リポジトリ: `ikotera/teraclaw`（2026-12-12 以降は公開。MIT OR Apache-2.0。重いビルド・全体の試験は Actions の `build-macos.yml`）、ローカル `~/Github/teraclaw`、`main`。S4d の着手時の HEAD は `6686a52`（v0.8.1 の後、CI の追加）。2026-12-10 の更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
-- 完了: S0〜S4c（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分、S4c テーマ・自動保存・Markdown・ファイル操作・⌘P）。S4c の版上げ・commit・push・`/Applications` の入れ替えは、実装したサブエージェントではなく指揮役が行う（この文書の更新時点では未実施。`git log` で確かめる）
-- 入れ替え済み: `/Applications/teraclaw.app` と `~/.local/bin/teraclaw-cli` は v0.7.0（GUI 約 33.9 MB、CLI 1.7 MB）
+- リポジトリ: `ikotera/teraclaw`（2026-12-12 以降は公開。MIT OR Apache-2.0。重いビルド・全体の試験は Actions の `build-macos.yml`）、ローカル `~/Github/teraclaw`、`main`。S4e の着手時の HEAD は `b30f24d`（v0.9.0、S4d。作業ツリーは clean）。S4d の着手時の HEAD は `6686a52`（v0.8.1 の後、CI の追加）。2026-12-10 の更新の直前の HEAD は `ef4f852`（v0.7.0、タグ `v0.7.0`）で、作業ツリーは clean だった
+- 完了: S0〜S4d（v0.9.0。S4d は Actions の実行 48999090934 で合格）。S0〜S4c の内訳（S0 計測、S1 コア、S2 横断管理、S2.1 英語化、S3 会話、S3.1 承認の全文、S3.2 キーチェーン、S3.3 証明書署名、S4a 木とエディタ、S4b Git と差分、S4c テーマ・自動保存・Markdown・ファイル操作・⌘P）。S4c の版上げ・commit・push・`/Applications` の入れ替えは、実装したサブエージェントではなく指揮役が行う（この文書の更新時点では未実施。`git log` で確かめる）
+- 入れ替え済み: `/Applications/teraclaw.app` は v0.9.0（親の配備。署名を確かめ直した）。`~/.local/bin/teraclaw-cli` の版はこの文書の更新時点で確かめていない
 - 12:19〜12:22 の Mac: ディスク空き 16〜17 GB。負荷（load average）は 12:22 に 39 と高かった（他のセッションのビルド等の可能性。未調査）。zeroclaw gateway は `pgrep` で見えなかった
 
 ## 2. 決定事項（再質問しない）
@@ -35,7 +36,7 @@
 
 ## 3. 実装の地図
 
-- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。S4c で `teraclaw-mac`（ゴミ箱）、S4d で `teraclaw-terminal`（端末のコア）を足し、`members`・`default-members` の両方に入れた。計画にある `teraclaw-hermes` はまだ無い
+- ワークスペース（`Cargo.toml`）: `members` は `teraclaw-core`・`-zeroclaw`・`-cli`・`-files`・`-editor`・`-app`。`default-members` は GUI の `teraclaw-app` を**除く** 5 つ（素の `cargo test` は GUI をビルドしない）。S4c で `teraclaw-mac`（ゴミ箱）、S4d で `teraclaw-terminal`（端末のコア）、S4e で `teraclaw-lsp`（言語サーバーのクライアントのコア）を足し、`members`・`default-members` の両方に入れた。計画にある `teraclaw-hermes` はまだ無い
 - 主なもの（詳細は各ステップの記録）:
   - `teraclaw-core`: モデル、共通の窓口 `Backend`、状態機械、集計、認証情報の保管の trait（`keyring` 3.6.3）、`SecretString`
   - `teraclaw-zeroclaw`: gateway の REST・WebSocket・ペアリング（同期の `ureq`＋`tungstenite`）
@@ -43,6 +44,7 @@
   - `teraclaw-editor`: 読み込みの判定、安全な保存、保存の記録と取り消し（`history.rs`）、`hunks.rs`（塊の取り消し）、`theme.rs`・`config.rs`（`settings.json` の `editor`）・`autosave.rs`・`markdown.rs`
   - `teraclaw-mac`: ゴミ箱（`NSFileManager`）
   - `teraclaw-terminal`（S4d）: PTY・端末の状態（alacritty_terminal）・描画用の写し・キー → バイト列・貼り付け・配色・出力によるホストの操作をしない方針。teraclaw の他のクレートに依存させない（R-048。`tests/independence.rs`）。本物の PTY の試験は `/bin/sh` を一時フォルダで起動する。画面は `teraclaw-app` の `terminal_view.rs`（GPUI Kit と `teraclaw-terminal` だけに依存）と `terminal_panel.rs`
+  - `teraclaw-lsp`（S4e）: フォルダの許可（`Manager::allow_folder`・`untrusted_folder`、判定は `ensure`・`start_or_queue`・`launch`、境界は `spec::real_path`。許可を飛ばす設定は作らない。試験も同じ口で許可する）、Content-Length の枠組み・位置の変換（UTF-8／UTF-16 ⇄ 文字の桁）・URI・拡張子と根のフォルダ・コマンドの探し方（ワークスペースの中は探さない）・`settings.json` の `lsp`・1 つのサーバーのプロセスと送受信（`client.rs`）・同時に 2 つまでと 10 分の停止（`manager.rs`）。teraclaw の他のクレートと GUI に依存させない（R-048。`tests/independence.rs`）。偽のサーバーは `tests/fixtures/fake_lsp.py`（Python の標準ライブラリだけ）。本物のサーバーの試験は `cargo test -p teraclaw-lsp --test real_servers -- --ignored --nocapture`（導入済みのサーバーが要る。Actions では流さない）。画面との接続は `teraclaw-app` の `lsp_bridge.rs`（GPUI Kit と `teraclaw-lsp` だけに依存。GPUI の試験の実行器のため、試験では出来事を取りに行く形 `wake=false`）
   - `teraclaw-app`: `src/app/` に `chat`・`editor`・`diff_view`・`files`・`sessions`・`workspace`・`watcher`・`gateway_auth`・`settings`（確認用の環境変数の一覧）など
 - ファイルの木・安全な保存・履歴・差分・監視は**既存実装を読んで再利用する**（作り直さない）。S4c のファイル操作・自動保存は S4a の `save`（`SaveMode`、記録の種類）を通す
 - file-classifier（`../file-classifier`、MIT、利用者のリポジトリ）は木の状態・記録・`run_git`・パニックの記録を流用済みで、今後も使える。ただし GPUI の版が違う（file-classifier は `gpui 0.2`、teraclaw は `gpui-pre 0.3.16`）ので画面の部品は丸ごとコピーせず、Kit に同じ部品があればそちらを優先する（S4-plan §4.1）
@@ -52,6 +54,9 @@
 ```bash
 cargo test                                  # GUI を含まない（コア・CLI・files・editor・zeroclaw）
 cargo test -p teraclaw-app                  # GUI のクレート
+cargo test -p teraclaw-lsp                  # 言語サーバーのコア（偽のサーバーとの往復を含む。python3 が要る）
+cargo test -p teraclaw-lsp --test real_servers -- --ignored --nocapture  # 導入済みの本物のサーバーとの往復（S4e。手元だけ）
+TERACLAW_LSP=0 target/release/teraclaw      # 言語サーバーを使わずに起動
 cargo clippy --all-targets
 cargo clippy -p teraclaw-app --all-targets
 cargo build -p teraclaw-app --release -j 4  # リリースビルド（並列は 4。ビルドを並行させない）
@@ -122,5 +127,5 @@ TERACLAW_DEMO=1 TERACLAW_TERMINAL_SHELL=/bin/sh TERACLAW_UI_TERMINAL_OPEN=1 targ
 - 冒頭「状態」の行は継ぎ足しの結果、古い記述（「次は S1」等）が残っていたので、今回 1 行だけ現状に直した
 - §13 変更履歴の並びは日付順になっていない（S4b・S4a・S4 分割が S3 系より上、S2 系が下）。内容の誤りではない
 - §8.4 の各ステップの詳細は新しいものが上（S4b → S4a → S3.3 …）。S4b の「確認」は、サブエージェントの報告と親の再実行が混ざった書き方なので、数値の正は本書 §4 の最新検証
-- 要望一覧 §7.3 の R-012・R-017・R-024・R-041・R-028〜R-031 は S4 全体が終わっていないため「計画済」のまま（S4a・S4b の完了分も反映していない）。S4e の完了時にまとめて整合させる
+- 要望一覧 §7.3 の R-012・R-017・R-024・R-041・R-028〜R-031 は S4 全体が終わっていないため「計画済」のまま（S4a・S4b の完了分も反映していない）。S4e の完了時にまとめて整合させる予定だったが、S4e の実装の時点でも状態の列は変えず、備考に S4e の結果だけ足した（前面の窓での確認の後に、親か利用者が「完了」にするか決める）
 - §12 の「候補」は未 distill。今回は knowledge-base への大規模な distill はしていない
