@@ -41,11 +41,12 @@ jobs:
       # 全体の試験は Actions で行う（手元は対象を絞った小さな確認だけ。public-repo-and-ci.md）。
       # 端末（S4d）の試験は本物の PTY で /bin/sh を一時フォルダで起動する（利用者の環境は使わない）
       - name: テスト（GUI を含まないクレート）
-        run: cargo test --workspace --exclude teraclaw-app --locked
+        run: cargo test --workspace --exclude teraclaw-app --exclude teraclaw-editor-ui --locked
 
-      # GUI のクレートの試験（GPUI の試験用の窓。画面は出ない）
+      # GUI のクレートの試験（GPUI の試験用の窓。画面は出ない）。teraclaw-editor-ui（S4f の共有クレート）は
+      # 別のホストからの再利用の試験（一時フォルダの架空のファイルと Git リポジトリ）と依存グラフの検査を含む
       - name: テスト（GUI のクレート）
-        run: cargo test -p teraclaw-app --locked
+        run: cargo test -p teraclaw-app -p teraclaw-editor-ui --locked
 
       - name: clippy（全体、警告をエラーに）
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
