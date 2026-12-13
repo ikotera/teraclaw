@@ -6,14 +6,9 @@
 
 pub mod chat;
 pub mod chrome;
-pub mod diff_view;
-pub mod editor;
-pub mod editor_theme;
 pub mod file_finder;
 pub mod files;
 mod gateway_auth;
-pub mod languages;
-pub mod lsp_bridge;
 pub mod sessions;
 pub mod settings;
 pub mod terminal_panel;
@@ -41,6 +36,11 @@ use crate::demo::DemoBackend;
 use settings::{Appearance, Settings};
 use workspace::{Stores, Workspace};
 
+// D のエディタ・差分・テーマ・言語サーバーの接続は共有クレート `teraclaw-editor-ui`（S4f。R-048・Q24）の
+// 公開 API を使う。ここで再エクスポートし、ほかのモジュールからは `super::editor` 等で参照する
+pub use teraclaw_editor_ui::theme as editor_theme;
+pub use teraclaw_editor_ui::{ToggleMarkdownPreview, Undo, editor, lsp_bridge};
+
 actions!(
     teraclaw,
     [
@@ -59,7 +59,6 @@ actions!(
         ToggleSort,
         SortUpdated,
         SortProject,
-        Undo,
         ToggleArchive,
         CopySessionId,
         Unassign,
@@ -84,7 +83,6 @@ actions!(
         TreeOpen,
         // S4c: ⌘P、Markdown のプレビュー、木でのファイル操作
         FindFile,
-        ToggleMarkdownPreview,
         NewFile,
         NewFolder,
         RenameItem,
@@ -160,11 +158,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-alt-c", CopyPath, Some("FileTree")),
         KeyBinding::new("cmd-alt-shift-c", CopyRelativePath, Some("FileTree")),
         KeyBinding::new("cmd-alt-r", RevealInFinder, Some("FileTree")),
-        // S4b: 差分のタブでは ⌘Z が直前の「Revert Hunk」を戻す
-        KeyBinding::new("cmd-z", Undo, Some("DiffView")),
-        // S4c: ⌘P（ファイルを名前で開く）、⌘⇧V（Markdown のソース ⇄ プレビュー。VS Code と同じ）
+        // S4b の差分のタブの ⌘Z と S4c の ⌘⇧V（Markdown）は、共有クレートの `init` が入れる
+        // S4c: ⌘P（ファイルを名前で開く）
         KeyBinding::new("cmd-p", FindFile, None),
-        KeyBinding::new("cmd-shift-v", ToggleMarkdownPreview, Some("EditorPanel")),
         KeyBinding::new("up", FinderPrev, Some("FileFinder")),
         KeyBinding::new("down", FinderNext, Some("FileFinder")),
         KeyBinding::new("enter", FinderOpen, Some("FileFinder")),
@@ -390,8 +386,9 @@ pub fn run(started: Instant) {
         .with_assets(crate::assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            // MATLAB の色分け（S4e。Kit に無い言語）
-            languages::register_extra_languages();
+            // 共有クレートの初期化（S4f）: MATLAB の色分け（S4e。Kit に無い言語）と、エディタ・差分の
+            // タブのキーの割り当て
+            teraclaw_editor_ui::init(cx);
             let mut theme_warnings = editor_theme::install(&theme_pair, cx);
             // 端末の配色（S4d）: 同じテーマの `terminal.ansi.*`。無いキーは既定の色
             cx.set_global(terminal_palettes(&theme_pair));

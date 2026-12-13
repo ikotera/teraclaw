@@ -1,10 +1,10 @@
-//! エディタの配色と字体（S4c。R-028・R-031）。
+//! エディタの配色と字体（S4c。R-028・R-031。S4f で共有クレートへ移した）。
 //!
 //! - 配色: 設定ファイルで指定した Zed のテーマ（既定は LightMATLAB / DarkMATLAB）を、GPUI Kit の
 //!   `Theme` の `light_theme`・`dark_theme`（`ThemeConfig`）の `highlight` に入れる。Kit の
 //!   `Theme::change` は、外観が変わるたびにそのモードの `ThemeConfig` を当て直し、`highlight` があれば
 //!   構文の色を差し替える（gpui-component 0.13.0 の `theme/mod.rs` の `edit` と `schema.rs` の
-//!   `apply_config` で確認）。アプリは既に外観の変化で `Theme::sync_system_appearance` を呼ぶので、
+//!   `apply_config` で確認）。ホスト（teraclaw のアプリ等）が外観の変化で `Theme::sync_system_appearance` を呼べば、
 //!   ライト・ダークの切り替えにそのまま追従する
 //! - 窓のほかの部分（パネル・タブの色）は Kit の既定のまま（窓全体のテーマは S6）
 //! - テーマが見つからない側にも Kit の既定の構文の色を明示して入れる（入れないと、反対の外観で当てた

@@ -10,6 +10,8 @@ members = [
     "crates/teraclaw-mac",
     "crates/teraclaw-terminal",
     "crates/teraclaw-lsp",
+    # エディタ系の画面の共有クレート（S4f。GUI を含むので default-members には入れない）
+    "crates/teraclaw-editor-ui",
     "crates/teraclaw-app",
 ]
 # GUI を含まないクレートだけを既定のビルド・テスト対象にする（cargo test を速く保つ）

@@ -15,13 +15,10 @@ use super::workspace::Workspace;
 use crate::assets;
 use crate::data::Conn;
 
-/// タブの帯の高さ。
-pub const TAB_H: f32 = 32.0;
+/// タブの帯の高さ・本文と補助の字の大きさ（エディタの共有クレートと同じ値を使う。S4f）。
+pub use teraclaw_editor_ui::metrics::{TAB_H, TEXT, TEXT_SMALL};
 /// ステータスバーの高さ。
 pub const STATUS_H: f32 = 24.0;
-/// 本文の字の大きさ（macOS の標準 13pt）と、補助の字の大きさ。
-pub const TEXT: f32 = 13.0;
-pub const TEXT_SMALL: f32 = 11.0;
 
 /// 状態の色（形は [`state_svg`]）。
 pub fn state_color(state: SessionState, cx: &App) -> Hsla {

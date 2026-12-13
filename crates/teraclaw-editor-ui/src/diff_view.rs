@@ -1,4 +1,4 @@
-//! D の差分のタブ（S4b）: HEAD と作業ツリーの差を GPUI Kit の差分の部品で出し、塊ごとに
+//! 差分のタブ（S4b。teraclaw の D。S4f で共有クレートへ移した）: HEAD と作業ツリーの差を GPUI Kit の差分の部品で出し、塊ごとに
 //! 「Revert Hunk」で戻す。
 //!
 //! - 差分の計算・塊の取り消し・その取り消しはコア（`teraclaw_editor::hunks`）。HEAD の内容は
@@ -29,9 +29,9 @@ use teraclaw_editor::hunks::{self, DiffLimits, DiffOutcome, FileDiff, HunkError,
 use teraclaw_editor::{Baseline, History, SaveError, language_for};
 use teraclaw_files::git::{Git, HeadBlob};
 
-use super::Undo;
-use super::chrome::{TEXT, TEXT_SMALL};
-use super::editor::EditorPanel;
+use crate::Undo;
+use crate::editor::EditorPanel;
+use crate::metrics::{TEXT, TEXT_SMALL};
 
 /// 差分のタブから D（エディタ）への知らせ。
 #[derive(Clone, Debug)]
@@ -269,6 +269,26 @@ impl DiffView {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.path.display().to_string())
+    }
+
+    // ---- ホストが状態を読む口（S4f。読むだけ） ----
+
+    /// 差分を出せたときの塊の数（読み込みの途中・出せない差分・失敗は `None`）。
+    pub fn hunk_count(&self) -> Option<usize> {
+        match self.phase {
+            Phase::Ready => self.diff.as_ref().map(|d| d.hunks().len()),
+            _ => None,
+        }
+    }
+
+    /// 帯に出している知らせ（取り消しの結果・取り消せない理由）。
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_ref().map(|m| m.text.as_str())
+    }
+
+    /// 書き込み（塊の取り消し・その取り消し）の途中か。
+    pub fn is_busy(&self) -> bool {
+        self.busy
     }
 
     pub fn set_split(&mut self, split: bool, cx: &mut Context<Self>) {

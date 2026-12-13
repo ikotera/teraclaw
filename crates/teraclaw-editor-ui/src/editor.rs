@@ -1,4 +1,4 @@
-//! D のエディタ: タブ（仮のタブ／固定、変更ありの印、閉じるときの確認）、GPUI Kit のエディタ
+//! エディタの区画（teraclaw の D。S4f で共有クレートへ移した）: タブ（仮のタブ／固定、変更ありの印、閉じるときの確認）、GPUI Kit のエディタ
 //! （構文の色分け・行番号）、安全な保存（⌘S）、外部の変更の検出、直前の保存の取り消し（S4a）。
 //!
 //! - 読み込み・保存・取り消し・外部の変更の調べは、コア（`teraclaw_editor`）の関数をバックグラウンドで
@@ -24,17 +24,31 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use teraclaw_core::ui_state::{SavedEditor, SavedEditorTab};
 use teraclaw_editor::{
     AutosaveMode, AutosaveTrigger, Baseline, Conflict, DiskCheck, History, Language, OpenLimits,
     ReadOnlyReason, RecordKind, SaveError, SaveMode, SaveRequest, TabFacts, TextFormat,
     language_for,
 };
 
-use super::chrome::{TAB_H, TEXT, TEXT_SMALL};
-use super::diff_view::{DiffView, DiffViewEvent};
-use super::editor_theme::EditorStyle;
-use super::lsp_bridge::{ALLOW_RISK, LspAction, LspHub, LspHubEvent, LspStatusLabel};
+use crate::diff_view::{DiffView, DiffViewEvent};
+use crate::lsp_bridge::{ALLOW_RISK, LspAction, LspHub, LspHubEvent, LspStatusLabel};
+use crate::metrics::{TAB_H, TEXT, TEXT_SMALL};
+use crate::theme::EditorStyle;
+
+/// 開いているタブの並び（ホストが次の起動で復元するために保存する。差分のタブは含めない）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenTabs {
+    pub tabs: Vec<OpenTab>,
+    pub active: Option<usize>,
+}
+
+/// 開いているタブ 1 つ。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenTab {
+    pub path: PathBuf,
+    /// 仮のタブ（次に開いたファイルで置き換わる）。
+    pub preview: bool,
+}
 
 /// D から窓全体への知らせ。
 #[derive(Clone, Debug)]
@@ -361,9 +375,45 @@ impl EditorPanel {
         })
     }
 
+    // ---- ホストが状態を読む口（S4f。読むだけで、何も変えない） ----
+
+    /// 選んでいるタブのファイル（差分のタブも含む）。
+    pub fn active_path(&self) -> Option<&Path> {
+        self.active_tab().map(|t| t.path.as_path())
+    }
+
+    /// 選んでいるタブの今の本文（読み込みの途中・開けなかったファイル・差分のタブは `None`）。
+    pub fn active_text(&self, cx: &App) -> Option<String> {
+        self.active_state().map(|s| s.read(cx).text().to_string())
+    }
+
+    /// 選んでいるタブに保存していない変更があるか。
+    pub fn active_is_dirty(&self) -> bool {
+        self.active_tab().is_some_and(|t| t.dirty)
+    }
+
+    /// 選んでいるタブで Markdown のプレビューを出しているか。
+    pub fn is_showing_markdown_preview(&self) -> bool {
+        self.active_tab()
+            .and_then(|t| t.md.as_ref())
+            .is_some_and(|m| m.showing)
+    }
+
+    /// 選んでいるタブに出ている帯の種類（`save_conflict`・`revert_conflict`・`changed_on_disk`・`error`）。
+    pub fn active_banner(&self) -> Option<&'static str> {
+        self.active_tab()
+            .and_then(|t| t.banner.as_ref())
+            .map(|b| match b {
+                Banner::SaveConflict { .. } => "save_conflict",
+                Banner::RevertConflict => "revert_conflict",
+                Banner::ChangedOnDisk { .. } => "changed_on_disk",
+                Banner::Error(_) => "error",
+            })
+    }
+
     // ---- 保存と復元 ----
 
-    pub fn saved(&self) -> SavedEditor {
+    pub fn saved(&self) -> OpenTabs {
         // 差分のタブは復元しない（開くたびに作り直すもの）
         let tabs: Vec<&EditorTab> = self
             .tabs
@@ -374,10 +424,10 @@ impl EditorPanel {
             .active
             .and_then(|a| self.tabs.get(a))
             .and_then(|at| tabs.iter().position(|t| t.uid == at.uid));
-        SavedEditor {
+        OpenTabs {
             tabs: tabs
                 .iter()
-                .map(|t| SavedEditorTab {
+                .map(|t| OpenTab {
                     path: t.path.clone(),
                     preview: t.preview,
                 })
@@ -2021,7 +2071,7 @@ impl Render for EditorPanel {
             .key_context("EditorPanel")
             .track_focus(&self.focus)
             .on_action(
-                cx.listener(|this, _: &super::ToggleMarkdownPreview, window, cx| {
+                cx.listener(|this, _: &crate::ToggleMarkdownPreview, window, cx| {
                     this.toggle_markdown(window, cx)
                 }),
             )

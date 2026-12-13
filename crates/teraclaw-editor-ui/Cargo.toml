@@ -1,0 +1,49 @@
+[package]
+name = "teraclaw-editor-ui"
+description = "エディタ系の画面の共有クレート（S4f、R-048・Q24）: エディタのタブ・自動保存・衝突の帯・Markdown のプレビュー・Git の差分と塊の取り消し・テーマ・言語サーバーの接続。GPUI Kit と、teraclaw の GUI 非依存のコア（editor・files・lsp）だけに依存し、会話・横断管理・gateway・端末・teraclaw-core・teraclaw-app には依存しない（tests/independence.rs で検査）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# crates.io には公開しない（teranote 等は git で参照する。Q24）
+publish = false
+
+[dependencies]
+# エディタのコア（読み込み・安全な保存・記録・塊・テーマの読み込み・自動保存の判定・Markdown）
+teraclaw-editor = { path = "../teraclaw-editor" }
+# Git の読み取り（差分のタブの HEAD 側）と、ファイル操作の後のパスの書き換え・相対パスの表記
+teraclaw-files = { path = "../teraclaw-files" }
+# 言語サーバーのクライアントのコア（補完・診断。フォルダの許可の判定はこのコアの `Manager`）
+teraclaw-lsp = { path = "../teraclaw-lsp" }
+serde_json.workspace = true
+# 構文の色分けの言語（S4a で teraclaw-app に置いたものをここへ移した。JSON は tree-sitter の基本に入っている）。
+# 増分は docs/steps/S4a-notes.md
+gpui-kit = { version = "=0.13.0", features = [
+    "tree-sitter-rust",
+    "tree-sitter-python",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-tsx",
+    "tree-sitter-toml",
+    "tree-sitter-yaml",
+    "tree-sitter-markdown",
+    "tree-sitter-bash",
+    "tree-sitter-html",
+    "tree-sitter-css",
+    "tree-sitter-diff",
+    "tree-sitter-make",
+] }
+# MATLAB の色分け（S4e。teraclaw-app から移した）。文法（MIT、C の生成コード）と、Kit が使う版の tree-sitter。
+# 言語の登録に `tree_sitter::Language` が要る
+tree-sitter = "0.27"
+tree-sitter-matlab = "=1.3.4"
+# 言語サーバーの出来事・補完の返事を別のスレッドから UI へ渡すチャンネル。gpui-component が既に使っている版
+smol = "2"
+
+# 実際の GPUI のイベント経路を通す試験用（S4c.1。窓は持たない試験用の窓。本番のビルドには入らない）。
+# 依存グラフの検査（tests/independence.rs）は `cargo metadata` の JSON を読む
+[dev-dependencies]
+gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+
+[lints]
+workspace = true

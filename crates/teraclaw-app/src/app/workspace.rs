@@ -847,7 +847,19 @@ impl Workspace {
     /// 開いているタブを ui-state に写す。
     fn capture_tabs(&mut self, cx: &App) {
         self.ui.files = self.files.read(cx).saved();
-        self.ui.editor = self.editor.read(cx).saved();
+        // 共有クレートのタブの並びを、ui-state の形（teraclaw-core）に写す（S4f）
+        let open = self.editor.read(cx).saved();
+        self.ui.editor = teraclaw_core::ui_state::SavedEditor {
+            tabs: open
+                .tabs
+                .into_iter()
+                .map(|t| teraclaw_core::ui_state::SavedEditorTab {
+                    path: t.path,
+                    preview: t.preview,
+                })
+                .collect(),
+            active: open.active,
+        };
         if !self.chat.read(cx).has_backend() {
             return;
         }
